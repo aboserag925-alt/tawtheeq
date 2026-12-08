@@ -10,6 +10,7 @@ test('complete backup includes personal templates and restores them atomically',
     p.pages[0].elements[0].text='نص خاص';
     await s.saveTemplate('قالب محفوظ',p.pages[0]);
   });
+  await page.locator('#backup-sect summary').click();
   const [file]=await Promise.all([page.waitForEvent('download'),page.locator('#btn-backup-export').click()]);
   const backup=JSON.parse(await readFile(await file.path(),'utf8'));
   expect(backup.version).toBe(3);
