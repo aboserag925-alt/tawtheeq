@@ -430,6 +430,22 @@ export function initApp(project) {
     $('saved-tag').textContent = 'محفوظ';
   }
 
+  // Bridge for the React local-project library; the editor owns persistence.
+  document.addEventListener('tawtheeq:open-project', async (event) => {
+    const detail = event.detail;
+    if (!detail || typeof detail.resolve !== 'function') return;
+    try {
+      const next = validateProject(detail.project);
+      clearTimeout(saveTimer);
+      if (!await saveAll(proj)) throw new Error('save-failed');
+      if (next.id !== proj.id) {
+        if (!await saveAll(next)) throw new Error('save-failed');
+        await setProject(next);
+      }
+      detail.resolve(true);
+    } catch { detail.resolve(false); }
+  });
+
   // ---------------- source: PDF & images ----------------
   $('input-pdf').addEventListener('change', async (e) => {
     const file = e.target.files?.[0];
