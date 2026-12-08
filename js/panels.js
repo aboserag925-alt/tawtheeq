@@ -49,7 +49,7 @@ export function initApp(project) {
     getPage: page,
     imageFor,
     onChange: (phase) => { if (phase !== 'live') markDirty(); },
-    onSelect: () => refreshInspector(),
+    onSelect: () => { refreshInspector(); publishLayers(); },
   });
 
   let toastTimer = null;
@@ -120,6 +120,7 @@ export function initApp(project) {
 
   function markDirty() {
     if (!restoring) captureHistory();
+    publishLayers();
     $('saved-tag').textContent = 'يُحفظ…';
     clearTimeout(saveTimer);
     saveTimer = setTimeout(async () => {
@@ -170,7 +171,48 @@ export function initApp(project) {
     syncAutoSource();
     editor.render();
     updateChrome();
+    publishLayers();
   }
+
+  // React layer panel reads a small snapshot; the existing editor owns all mutations.
+  function publishLayers() {
+    const current = page();
+    if (!current) return;
+    const items = [...current.elements].sort((a,b)=>(a.z||0)-(b.z||0)).reverse().map(e=>({
+      id:e.id, type:e.type, label: (e.type==='image' ? (proj.assets[e.asset]?.name || e.asset || '') : (e.text || '')).slice(0,90)
+    }));
+    document.dispatchEvent(new CustomEvent('tawtheeq:layers-state',{detail:{items,selectedId:editor.selectedId}}));
+  }
+  document.addEventListener('tawtheeq:layers-request', publishLayers);
+  document.addEventListener('tawtheeq:layer-action', event=>{
+    if (restoring) return;
+    const d = event.detail;
+    const current = page();
+    if (!d || !current) return;
+    const ordered = [...current.elements].sort((a,b)=>(a.z||0)-(b.z||0));
+    const i = ordered.findIndex(e=>e.id===d.id);
+    if (i<0) return;
+    if (d.action==='select') { editor.select(d.id); return; }
+    if (d.action==='up' || d.action==='down') {
+      const j = i + (d.action==='up' ? 1 : -1);
+      if (j<0 || j>=ordered.length) return;
+      [ordered[i],ordered[j]]=[ordered[j],ordered[i]];
+    } else if (d.action==='duplicate') {
+      const copy = structuredClone(ordered[i]);
+      copy.id=uid(copy.type);
+      copy.x+=24; copy.y+=24;
+      ordered.splice(i+1,0,copy);
+      d.id=copy.id;
+    } else if (d.action==='delete') {
+      ordered.splice(i,1);
+    } else return;
+    ordered.forEach((e,j)=>{e.z=j+1;});
+    current.elements=ordered;
+    editor.select(d.action==='delete' ? null : d.id);
+    renderAll();
+    refreshInspector();
+    markDirty();
+  });
 
   function updateChrome() {
     const total = proj.pages.length;

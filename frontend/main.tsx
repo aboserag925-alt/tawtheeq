@@ -146,5 +146,49 @@ function WorkspaceTools() {
     </dialog>
   </div>;
 }
+type Layer = {id:string;type:string;label:string};
+type LayerSnapshot = {items:Layer[];selectedId:string|null};
+const layerNames:Record<string,string>={bar:'عنوان',text:'نص',quote:'اقتباس',image:'صورة',line:'فاصل'};
+function LayerPanel() {
+  const [snapshot,setSnapshot]=useState<LayerSnapshot>({items:[],selectedId:null});
+  const [query,setQuery]=useState('');
+  useEffect(()=>{
+    const receive=(event:Event)=>setSnapshot((event as CustomEvent<LayerSnapshot>).detail);
+    document.addEventListener('tawtheeq:layers-state',receive);
+    document.dispatchEvent(new Event('tawtheeq:layers-request'));
+    return ()=>document.removeEventListener('tawtheeq:layers-state',receive);
+  },[]);
+  function act(action:string,id:string) {
+    document.dispatchEvent(new CustomEvent('tawtheeq:layer-action',{detail:{action,id}}));
+  }
+  const visible=snapshot.items.filter(e=>(e.label+' '+(layerNames[e.type]||e.type)).includes(query.trim()));
+  return <details className="sect layer-panel" open>
+    <summary>طبقات الصفحة <span className="layer-count">{snapshot.items.length}</span></summary>
+    <div className="layer-content">
+      <label className="field"><span>بحث في الطبقات</span><input type="search" value={query} onChange={e=>setQuery(e.target.value)} placeholder="اسم العنصر أو النص"/></label>
+      <div className="layer-list" aria-label="طبقات الصفحة">
+        {visible.map(item=>{
+          const index=snapshot.items.findIndex(e=>e.id===item.id);
+          const selected=snapshot.selectedId===item.id;
+          return <div key={item.id} className={'layer-item'+(selected?' is-selected':'')}>
+            <button type="button" className="layer-select" aria-pressed={selected} onClick={()=>act('select',item.id)}>
+              <span className="layer-kind">{layerNames[item.type]||item.type}</span>
+              <span className="layer-label">{item.label||'عنصر بلا نص'}</span>
+            </button>
+            {selected && <div className="layer-actions">
+              <button type="button" disabled={index===0} onClick={()=>act('up',item.id)} aria-label="رفع الطبقة">↑</button>
+              <button type="button" disabled={index===snapshot.items.length-1} onClick={()=>act('down',item.id)} aria-label="خفض الطبقة">↓</button>
+              <button type="button" onClick={()=>act('duplicate',item.id)} aria-label="نسخ الطبقة">نسخ</button>
+              <button type="button" onClick={()=>act('delete',item.id)} aria-label="حذف الطبقة">حذف</button>
+            </div>}
+          </div>;
+        })}
+        {!visible.length && <p className="hint">لا توجد طبقات مطابقة.</p>}
+      </div>
+    </div>
+  </details>;
+}
+const layerMount=document.getElementById('react-layer-panel');
+if(layerMount) createRoot(layerMount).render(<LayerPanel />);
 const mount = document.getElementById('react-workspace-tools');
 if (mount) createRoot(mount).render(<WorkspaceTools />);
