@@ -1,5 +1,7 @@
 import {test,expect} from '@playwright/test';
 test('React local project library restores a stored book and works offline', async ({page,context}) => {
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
   await page.goto('/index.html');
   await page.waitForSelector('body[data-ready="1"]');
   await page.evaluate(async()=>{
@@ -7,7 +9,10 @@ test('React local project library restores a stored book and works offline', asy
     const p=createProject();p.name='مشروع محلي تجريبي';p.book.title='كتاب تجريبي';
     if(!await saveAll(p))throw Error('save failed');
   });
-  await expect(page.locator('#offline-status')).toHaveText('جاهز للأوفلاين',{timeout:30000});
+  try {
+    await expect(page.locator('#offline-status')).toHaveText('جاهز للأوفلاين',{timeout:30000});
+  } catch (error) { throw new Error(String(error) + '\nBrowser errors: ' + JSON.stringify(errors)); }
+  expect(errors).toEqual([]);
   await context.setOffline(true);
   try{
     await page.reload();
