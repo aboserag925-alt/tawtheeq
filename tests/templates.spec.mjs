@@ -15,5 +15,7 @@ test('local layout template excludes private text and adds a page offline',async
   await expect.poll(()=>page.evaluate(()=>window.__tawtheeq.project.pages.length)).toBe(2);
   const result=await page.evaluate(()=>{const p=window.__tawtheeq.project;return {active:p.active,text:p.pages[1].elements.find(e=>e.type==='bar').text};});
   expect(result).toEqual({active:1,text:'عنوان الصفحة'});
+  const source=await page.evaluate(()=>window.__tawtheeq.project.pages[1].elements.find(e=>e.sourceAuto).text);
+  expect(source).not.toContain('، ص');
  } finally {await context.setOffline(false);}
 });

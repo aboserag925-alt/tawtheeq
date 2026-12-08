@@ -723,7 +723,7 @@ export function initApp(project) {
   function syncAutoSource() {
     for (const p of proj.pages) {
       for (const e of p.elements) {
-        if (e.sourceAuto) e.text = sourceLine(proj, p.sourcePdfPage ?? 0);
+        if (e.sourceAuto) e.text = sourceLine(proj, p.sourcePdfPage);
       }
     }
   }

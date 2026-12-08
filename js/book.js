@@ -13,8 +13,9 @@ export function bookOf(project) {
 // رقم الصفحة المطبوع = رقم صفحة الـPDF + الفرق
 export function printedPage(project, pdfPage) {
   const offset = Number(bookOf(project).offset) || 0;
+  if (pdfPage === null || pdfPage === undefined || pdfPage === '') return null;
   const n = Number(pdfPage);
-  if (!Number.isFinite(n)) return null;
+  if (!Number.isFinite(n) || n <= 0) return null;
   return n + offset;
 }
 
