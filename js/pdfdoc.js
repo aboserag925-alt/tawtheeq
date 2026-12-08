@@ -8,7 +8,7 @@ export const doc = { pdf: null, numPages: 0, page: 1, scale: 1.2, name: '' };
 
 export async function openPdf(file) {
   const data = new Uint8Array(await file.arrayBuffer());
-  const pdf = await pdfjs.getDocument({ data, cMapUrl: CMAP, cMapPacked: true, standardFontDataUrl: STD }).promise;
+  const pdf = await pdfjs.getDocument({ data, cMapUrl: CMAP, cMapPacked: true, standardFontDataUrl: STD, isEvalSupported: false }).promise;
   doc.pdf = pdf;
   doc.numPages = pdf.numPages;
   doc.page = 1;
