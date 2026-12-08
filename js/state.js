@@ -94,7 +94,7 @@ function openDb() {
 }
 
 // Write all records in one transaction; report success only after commit.
-async function writeProjects(projects, current) {
+async function writeProjects(projects, current, templates = []) {
   const db = await openDb();
   try {
     await new Promise((resolve, reject) => {
@@ -105,7 +105,8 @@ async function writeProjects(projects, current) {
       try {
         const store = tx.objectStore(STORE);
         for (const project of projects) store.put(project, 'project:' + project.id);
-        store.put(current, KEY);
+        for (const template of templates) store.put(template, 'template:' + template.id);
+        if (current) store.put(current, KEY);
       } catch (err) {
         tx.abort();
         reject(err);
@@ -165,7 +166,7 @@ export function validateProject(input) {
   return project;
 }
 
-export async function allProjects() {
+export async function allProjects({ strict = false } = {}) {
   try {
     const db = await openDb();
     const out = await new Promise((resolve, reject) => {
@@ -182,6 +183,7 @@ export async function allProjects() {
       .filter((r) => String(r.key).startsWith('project:') && r.value && r.value.pages)
       .map((r) => r.value);
   } catch (e) {
+    if (strict) throw e;
     return [];
   }
 }
@@ -189,11 +191,14 @@ export async function allProjects() {
 export async function importProjects(payload) {
   if (!record(payload) || payload.app !== 'tawtheeq' || (payload.projects !== undefined && !Array.isArray(payload.projects))) throw new Error('invalid-backup');
   const entries = [...(payload.current ? [payload.current] : []), ...(payload.projects || [])];
-  if (!entries.length) return { saved: 0, first: null };
+  if (payload.templates !== undefined && (!Array.isArray(payload.templates) || payload.templates.length > 500)) throw Error('invalid-templates');
+  const templates = (payload.templates || []).map(validateTemplate);
+  if (new Set(templates.map(t=>t.id)).size !== templates.length) throw Error('duplicate-template');
   const list = entries.map(validateProject);
   if (new Set(list.map(p => p.id)).size !== list.length) throw new Error('duplicate-project');
-  await writeProjects(list, list[0]);
-  return { saved: list.length, first: list[0] };
+  if (!list.length && !templates.length) return { saved: 0, first: null, templatesSaved: 0 };
+  await writeProjects(list, list[0], templates);
+  return { saved: list.length, first: list[0] || null, templatesSaved: templates.length };
 }
 
 export async function loadStoredProject() {
@@ -221,8 +226,11 @@ export function templatePage(input) {
     bg: page.bg || '#ffffff',
     sourcePdfPage: null,
     elements: page.elements.filter(e => e.type !== 'image' || slots.has(e.asset)).map(e => {
-      const copy = {...e, id: uid(e.type)};
-      delete copy.origin;
+      const copy = {id: uid(e.type), type: e.type};
+      // Keep only layout/style properties; do not copy source metadata or custom payloads.
+      for (const key of ['z','x','y','w','h','size','lineHeight','align','color','font','bold','opacity','rot','padding','fill','highlight','highlightColor','fit','border','sourceAuto','asset']) {
+        if (['string','number','boolean'].includes(typeof e[key])) copy[key] = e[key];
+      }
       if (copy.sourceAuto) copy.text = 'المصدر: ';
       else if (copy.type === 'bar') copy.text = 'عنوان الصفحة';
       else if (copy.type === 'quote') copy.text = '«اكتب الاقتباس هنا»';
@@ -248,6 +256,11 @@ export function builtinTemplates() {
     {id:'clean',name:'صفحة نصية بيضاء',page:clean},
     {id:'quote',name:'اقتباس بارز',page:quote},
   ];
+}
+export function validateTemplate(input) {
+  if (!record(input) || !safeId(input.id) || !input.id.startsWith('tpl-') || typeof input.name !== 'string' || !input.name.trim() || input.name.length > 80) throw Error('invalid-template');
+  const checked = validateProject({id:'template-check', pages:[input.page], assets:{}}).pages[0];
+  return {id:input.id, name:input.name.trim(), page:templatePage(checked)};
 }
 export async function saveTemplate(name, page) {
   if (typeof name !== 'string' || !name.trim() || name.length > 80) throw Error('invalid-template-name');

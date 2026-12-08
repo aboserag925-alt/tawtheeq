@@ -1,4 +1,4 @@
-import { PAGE_W, PAGE_H, el, uid, createPage, toArabicDigits, saveProject, saveAll, allProjects, importProjects, validateProject, templatePage, saveTemplate, createProject } from './state.js';
+import { PAGE_W, PAGE_H, el, uid, createPage, toArabicDigits, saveProject, saveAll, allProjects, importProjects, validateProject, templatePage, saveTemplate, createProject, allTemplates } from './state.js';
 import { sourceLine, bookOf } from './book.js';
 import { createEditor } from './editor.js';
 import { pageToPng, projectToPdf, download, shareBlob, canvasToBlob } from './export.js';
@@ -786,12 +786,17 @@ export function initApp(project) {
 
   // ---------------- نسخة احتياطية لكل المشاريع ----------------
   $('btn-backup-export')?.addEventListener('click', async () => {
-    const projects = await allProjects();
-    const others = projects.filter((p) => p.id !== proj.id);
-    const payload = { app: 'tawtheeq', version: 2, exportedAt: new Date().toISOString(), current: proj, projects: others };
-    const blob = new Blob([JSON.stringify(payload)], { type: 'application/json' });
-    download(blob, `tawtheeq-backup-${new Date().toISOString().slice(0, 10)}.json`);
-    toast(`تم تصدير نسخة احتياطية (${toArabicDigits(others.length + 1)} مشروع)`);
+    try {
+      const current = structuredClone(proj);
+      const [projects, templates] = await Promise.all([allProjects({strict:true}), allTemplates()]);
+      const others = projects.filter((p) => p.id !== current.id);
+      const payload = { app: 'tawtheeq', version: 3, exportedAt: new Date().toISOString(), current, projects: others, templates };
+      const blob = new Blob([JSON.stringify(payload)], { type: 'application/json' });
+      download(blob, `tawtheeq-backup-${new Date().toISOString().slice(0, 10)}.json`);
+      toast(`تم تصدير ${toArabicDigits(others.length + 1)} مشروع و${toArabicDigits(templates.length)} قالب`);
+    } catch (err) {
+      toast('تعذّر إنشاء نسخة احتياطية كاملة');
+    }
   });
   $('btn-backup-import')?.addEventListener('click', () => $('input-backup')?.click());
   $('input-backup')?.addEventListener('change', async (e) => {
@@ -802,9 +807,9 @@ export function initApp(project) {
       const payload = JSON.parse(await file.text());
       clearTimeout(saveTimer);
       if (!await saveAll(proj)) throw new Error('save-failed');
-      const { saved, first } = await importProjects(payload);
-      if (!saved) return toast('الملف لا يحتوي مشاريع');
-      toast(`تم استيراد ${toArabicDigits(saved)} مشروع`);
+      const { saved, first, templatesSaved } = await importProjects(payload);
+      if (!saved && !templatesSaved) return toast('الملف لا يحتوي مشاريع أو قوالب');
+      toast(`تم استيراد ${toArabicDigits(saved)} مشروع و${toArabicDigits(templatesSaved)} قالب`);
       if (first) await setProject(first);
     } catch (err) {
       console.error(err);
