@@ -211,3 +211,67 @@ export async function loadStoredProject() {
     return null;
   }
 }
+
+// Templates store layout only: no book text, source images or private assets.
+export function templatePage(input) {
+  const page = structuredClone(input);
+  const slots = new Set(['cover','logo','stamp']);
+  return {
+    id: uid('pg'),
+    bg: page.bg || '#ffffff',
+    sourcePdfPage: null,
+    elements: page.elements.filter(e => e.type !== 'image' || slots.has(e.asset)).map(e => {
+      const copy = {...e, id: uid(e.type)};
+      delete copy.origin;
+      if (copy.sourceAuto) copy.text = 'المصدر: ';
+      else if (copy.type === 'bar') copy.text = 'عنوان الصفحة';
+      else if (copy.type === 'quote') copy.text = '«اكتب الاقتباس هنا»';
+      else if (copy.type === 'text') copy.text = 'اكتب النص هنا';
+      return copy;
+    }),
+  };
+}
+
+export function builtinTemplates() {
+  const classic = templatePage(createPage());
+  classic.sourcePdfPage = null;
+  const clean = templatePage(createPage());
+  clean.bg = '#ffffff';
+  clean.elements = clean.elements.filter(e => e.type !== 'quote');
+  const quote = templatePage(createPage());
+  quote.bg = '#ffffff';
+  quote.elements = quote.elements.filter(e => e.type !== 'text' || e.sourceAuto);
+  const box = quote.elements.find(e => e.type === 'quote');
+  if (box) { box.y = 260; box.size = 48; box.highlightColor = '#F2E9D8'; }
+  return [
+    {id:'classic',name:'توثيق كلاسيكي',page:classic},
+    {id:'clean',name:'صفحة نصية بيضاء',page:clean},
+    {id:'quote',name:'اقتباس بارز',page:quote},
+  ];
+}
+export async function saveTemplate(name, page) {
+  if (typeof name !== 'string' || !name.trim() || name.length > 80) throw Error('invalid-template-name');
+  const item = {id: uid('tpl'), name: name.trim(), page: templatePage(page)};
+  const db = await openDb();
+  try {
+    await new Promise((resolve,reject)=>{
+      const tx = db.transaction(STORE,'readwrite');
+      tx.oncomplete = resolve;
+      tx.onabort = () => reject(tx.error || Error('template-aborted'));
+      tx.onerror = () => reject(tx.error || Error('template-save-failed'));
+      tx.objectStore(STORE).put(item,'template:'+item.id);
+    });
+    return item;
+  } finally { db.close(); }
+}
+export async function allTemplates() {
+  const db = await openDb();
+  try {
+    return await new Promise((resolve,reject)=>{
+      const tx=db.transaction(STORE,'readonly');
+      const req=tx.objectStore(STORE).getAll(IDBKeyRange.bound('template:','template:\uffff'));
+      req.onsuccess=()=>resolve(req.result);
+      req.onerror=()=>reject(req.error);
+    });
+  } finally { db.close(); }
+}

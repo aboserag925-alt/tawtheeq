@@ -1,4 +1,4 @@
-import { PAGE_W, PAGE_H, el, uid, createPage, toArabicDigits, saveProject, saveAll, allProjects, importProjects, validateProject } from './state.js';
+import { PAGE_W, PAGE_H, el, uid, createPage, toArabicDigits, saveProject, saveAll, allProjects, importProjects, validateProject, templatePage, saveTemplate, createProject } from './state.js';
 import { sourceLine, bookOf } from './book.js';
 import { createEditor } from './editor.js';
 import { pageToPng, projectToPdf, download, shareBlob, canvasToBlob } from './export.js';
@@ -503,6 +503,30 @@ export function initApp(project) {
       }
       detail.resolve(true);
     } catch { detail.resolve(false); }
+  });
+
+  // React templates and project creation use the same editor and persistence.
+  document.addEventListener('tawtheeq:template', async (event) => {
+    const d = event.detail;
+    if (!d || typeof d.resolve !== 'function') return;
+    try {
+      if (restoring) throw Error('busy');
+      if (d.action === 'save') {
+        await saveTemplate(d.name, page());
+      } else if (d.action === 'apply') {
+        const next = templatePage(d.page);
+        proj.pages.push(next);
+        gotoPage(proj.pages.length - 1);
+        markDirty();
+      } else if (d.action === 'new') {
+        clearTimeout(saveTimer);
+        if (!await saveAll(proj)) throw Error('save-failed');
+        const next = createProject();
+        if (!await saveAll(next)) throw Error('save-failed');
+        await setProject(next);
+      } else throw Error('unknown-action');
+      d.resolve(true);
+    } catch { d.resolve(false); }
   });
 
   // ---------------- source: PDF & images ----------------
