@@ -1,0 +1,267 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+<title>توثيق — صفحات موثّقة من كتبك</title>
+<meta name="description" content="أداة عربية تعمل داخل المتصفح لتوثيق صفحات الكتب: قص مقاطع من PDF، تحرير صفحة A4، غلاف ولوجو وختم، تصدير PNG وPDF، وسكانر للموبايل." />
+<meta name="theme-color" content="#14231d" />
+<link rel="manifest" href="manifest.webmanifest" />
+<link rel="icon" type="image/png" href="icons/icon-192.png" />
+<link rel="apple-touch-icon" href="icons/icon-192.png" />
+<link rel="stylesheet" href="css/app.css" />
+</head>
+<body>
+<header class="appbar">
+  <div class="brand">
+    <img class="brand__logo" src="icons/icon-192.png" alt="" width="38" height="38" />
+    <div class="brand__text"><strong>توثيق</strong><span>صفحات موثّقة من كتبك</span></div>
+  </div>
+  <nav class="tabs" role="tablist">
+    <button class="tab is-active" data-tab="editor" role="tab">المحرّر</button>
+    <button class="tab" data-tab="source" role="tab">الكتاب</button>
+    <button class="tab" data-tab="scanner" role="tab">السكانر</button>
+  </nav>
+  <div class="appbar__actions">
+    <button class="btn btn--ghost" id="btn-add-page">+ صفحة</button>
+    <button class="btn btn--ghost" id="btn-save-project">حفظ</button>
+    <button class="btn btn--ghost" id="btn-open-project">فتح</button>
+    <input type="file" id="input-open-project" accept="application/json,.json" hidden />
+  </div>
+</header>
+
+<main class="app">
+  <!-- ============ EDITOR ============ -->
+  <section class="panel is-active" id="panel-editor">
+    <aside class="side" id="side">
+      <p class="empty" id="inspector-empty">اضغط على أي عنصر في الصفحة لتعديله — سحب للتحريك، المقابض للتحجيم، ومقبض الدوران أعلى الإطار. أو أضف عنصرًا جديدًا من الأسفل.</p>
+
+      <div class="inspector" id="inspector" hidden>
+        <div class="side__head">
+          <span class="pill" id="el-type">نص</span>
+          <div class="layers">
+            <button class="iconbtn" data-layer="front" title="إلى الأمام">▲</button>
+            <button class="iconbtn" data-layer="forward" title="أمام خطوة">△</button>
+            <button class="iconbtn" data-layer="backward" title="خلف خطوة">▽</button>
+            <button class="iconbtn" data-layer="back" title="إلى الخلف">▼</button>
+            <button class="iconbtn iconbtn--danger" data-layer="del" title="حذف">✕</button>
+          </div>
+        </div>
+
+        <label class="field" id="field-text"><span>النص</span><textarea id="el-text" rows="4" spellcheck="false"></textarea></label>
+        <div class="tashkeel" id="tashkeel" title="أدوات التشكيل">
+          <button data-mark="َ">َ</button><button data-mark="ُ">ُ</button><button data-mark="ِ">ِ</button><button data-mark="ّ">ّ</button><button data-mark="ْ">ْ</button>
+          <button data-mark="ً">ً</button><button data-mark="ٌ">ٌ</button><button data-mark="ٍ">ٍ</button><button data-mark="ٰ">ٰ</button><button data-mark="ـ">ـ</button>
+          <button data-mark="ﷺ">ﷺ</button><button data-mark="﷽">﷽</button>
+        </div>
+
+        <div class="row">
+          <label class="field"><span>الخط</span>
+            <select id="el-font">
+              <option value="Amiri">أميري — نسخ</option>
+              <option value="Cairo">القاهرة — حديث</option>
+              <option value="serif">نسخ النظام</option>
+              <option value="sans-serif">خط النظام</option>
+            </select>
+          </label>
+          <label class="field"><span>الحجم</span><input type="number" id="el-size" min="8" max="220" step="1" /></label>
+        </div>
+
+        <div class="row">
+          <label class="field"><span>اللون</span><input type="color" id="el-color" /></label>
+          <label class="field"><span>المحاذاة</span>
+            <select id="el-align">
+              <option value="justify">ضبط</option>
+              <option value="right">يمين</option>
+              <option value="center">وسط</option>
+              <option value="left">يسار</option>
+            </select>
+          </label>
+        </div>
+
+        <label class="field"><span>تباعد الأسطر <b id="el-lh-val">1.8</b></span><input type="range" id="el-lh" min="1.2" max="2.6" step="0.05" /></label>
+
+        <div class="row row--tight">
+          <label class="switch"><input type="checkbox" id="el-highlight" /><span>تظليل النص</span></label>
+          <label class="field field--color"><input type="color" id="el-highlight-color" /><span>لون التظليل</span></label>
+        </div>
+        <div class="row row--tight">
+          <label class="switch"><input type="checkbox" id="el-bold" /><span>عريض</span></label>
+          <label class="field"><span>الشفافية</span><input type="range" id="el-opacity" min="0.15" max="1" step="0.05" /></label>
+        </div>
+
+        <div class="imgctl" id="image-controls" hidden>
+          <button class="btn btn--ghost" id="el-replace-image">استبدال الصورة</button>
+          <label class="field"><span>طريقة الملء</span>
+            <select id="el-fit"><option value="contain">احتواء</option><option value="cover">تغطية</option></select>
+          </label>
+          <label class="switch"><input type="checkbox" id="el-border" /><span>إطار ذهبي</span></label>
+        </div>
+
+        <div class="alignwrap">
+          <span class="lbl">محاذاة داخل الصفحة</span>
+          <div class="align-grid">
+            <button data-align="tr" title="أعلى يمين">↗</button><button data-align="tc" title="أعلى وسط">↑</button><button data-align="tl" title="أعلى يسار">↖</button>
+            <button data-align="mr" title="وسط يمين">→</button><button data-align="mc" title="وسط الصفحة">✛</button><button data-align="ml" title="وسط يسار">←</button>
+            <button data-align="br" title="أسفل يمين">↘</button><button data-align="bc" title="أسفل وسط">↓</button><button data-align="bl" title="أسفل يسار">↙</button>
+          </div>
+        </div>
+
+        <label class="field"><span>تدوير <b id="el-rot-val">0°</b></span><input type="range" id="el-rot" min="-45" max="45" step="1" /></label>
+      </div>
+
+      <details class="sect" open>
+        <summary>إضافة عنصر</summary>
+        <div class="addbtns">
+          <button data-add="text">نص</button>
+          <button data-add="quote">اقتباس مظلّل</button>
+          <button data-add="bar">شريط عنوان</button>
+          <button data-add="image">صورة</button>
+          <button data-add="line">خط فاصل</button>
+          <button data-add="pageNumber">رقم صفحة</button>
+        </div>
+      </details>
+
+      <details class="sect" open>
+        <summary>هوية الصفحة — الغلاف واللوجو والختم</summary>
+        <div class="assets">
+          <div class="asset">
+            <span>غلاف الكتاب</span>
+            <input type="file" accept="image/*" data-asset="cover" id="input-cover" hidden />
+            <label class="thumb" for="input-cover"><img id="thumb-cover" alt="" /><em>رفع</em></label>
+            <button class="btn btn--ghost" data-asset-add="cover">أضف للصفحة</button>
+          </div>
+          <div class="asset">
+            <span>اللوجو</span>
+            <input type="file" accept="image/*" data-asset="logo" id="input-logo" hidden />
+            <label class="thumb" for="input-logo"><img id="thumb-logo" alt="" /><em>رفع</em></label>
+            <button class="btn btn--ghost" data-asset-add="logo">أضف للصفحة</button>
+          </div>
+          <div class="asset">
+            <span>الختم</span>
+            <input type="file" accept="image/*" data-asset="stamp" id="input-stamp" hidden />
+            <label class="thumb" for="input-stamp"><img id="thumb-stamp" alt="" /><em>رفع</em></label>
+            <button class="btn btn--ghost" data-asset-add="stamp">أضف للصفحة</button>
+          </div>
+        </div>
+      </details>
+
+      <details class="sect" open>
+        <summary>المشروع والتصدير</summary>
+        <label class="field"><span>اسم المشروع</span><input id="project-name" type="text" /></label>
+        <p class="hint">أزرار التصدير (PNG وPDF والمشاركة) أعلى مساحة الصفحة. كل المعالجة داخل متصفحك: لا يُرفع أي ملف إلى أي سيرفر، والمشروع يُحفظ تلقائيًا على جهازك.</p>
+      </details>
+    </aside>
+
+    <div class="stagewrap">
+      <div class="stagebar">
+        <div class="pagesnav">
+          <button class="iconbtn" id="btn-prev-page" title="الصفحة السابقة">›</button>
+          <span id="page-label">صفحة ١ من ١</span>
+          <button class="iconbtn" id="btn-next-page" title="الصفحة التالية">‹</button>
+        </div>
+        <div class="stagebar__mid">
+          <label class="field field--inline"><span>تكبير</span><input type="range" id="zoom" min="0.4" max="2.5" step="0.05" value="1" /></label>
+          <button class="iconbtn" id="btn-dup-page" title="تكرار الصفحة">⧉</button>
+          <button class="iconbtn iconbtn--danger" id="btn-del-page" title="حذف الصفحة">🗑</button>
+        </div>
+        <div class="stagebar__end">
+          <button class="btn btn--ghost" id="btn-export-png">PNG ×2</button>
+          <button class="btn btn--ghost" id="btn-export-pdf">PDF</button>
+          <button class="btn btn--ghost" id="btn-share">مشاركة</button>
+          <span class="saved" id="saved-tag">محفوظ</span>
+        </div>
+      </div>
+
+      <div class="stage" id="stage">
+        <div class="page" id="page-box">
+          <canvas id="canvas"></canvas>
+          <div class="sel" id="sel" hidden>
+            <span class="handle" data-h="nw"></span><span class="handle" data-h="n"></span><span class="handle" data-h="ne"></span>
+            <span class="handle" data-h="w"></span><span class="handle" data-h="e"></span>
+            <span class="handle" data-h="sw"></span><span class="handle" data-h="s"></span><span class="handle" data-h="se"></span>
+            <span class="rothandle" id="rothandle" title="تدوير">⟳</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="pagestrip" id="pagestrip"></div>
+    </div>
+  </section>
+
+  <!-- ============ SOURCE ============ -->
+  <section class="panel" id="panel-source">
+    <div class="srccol">
+      <div class="srchead">
+        <label class="btn btn--primary">افتح PDF<input type="file" id="input-pdf" accept="application/pdf" hidden /></label>
+        <label class="btn btn--ghost">افتح صورة صفحة<input type="file" id="input-page-image" accept="image/*" hidden /></label>
+        <div class="pagebar">
+          <button class="iconbtn" id="pdf-prev" title="السابق">›</button>
+          <span id="pdf-pageinfo">لا كتاب مفتوح</span>
+          <button class="iconbtn" id="pdf-next" title="التالي">‹</button>
+          <label class="field field--inline"><span>تكبير</span><input type="range" id="pdf-zoom" min="0.5" max="2.5" step="0.1" value="1.2" /></label>
+        </div>
+        <div class="srchead__tools">
+          <button class="btn btn--ghost" id="btn-crop-mode">قص مقطع من الصفحة</button>
+          <button class="btn btn--ghost" id="btn-page-text">استخراج نص الصفحة</button>
+          <button class="btn btn--ghost" id="btn-whole-page">أضف الصفحة كصورة</button>
+        </div>
+      </div>
+      <div class="viewer" id="pdf-viewer">
+        <p class="viewer__hint" id="viewer-hint">افتح ملف PDF من جهازك، أو صورة صفحة، ثم اسحب مقطعًا لقصّه.</p>
+        <div class="viewer__inner" id="viewer-inner" hidden>
+          <canvas id="pdf-canvas"></canvas>
+          <div class="textlayer" id="text-layer"></div>
+          <div class="croprect" id="crop-rect" hidden></div>
+        </div>
+      </div>
+    </div>
+    <aside class="srcside">
+      <h3>المقتطفات</h3>
+      <p class="hint">كل مقطع تقصّه يُحفظ هنا، وتقدر تضيفه لأي صفحة.</p>
+      <div class="clips" id="clips"></div>
+      <div id="page-text-panel" hidden>
+        <h3>نص الصفحة</h3>
+        <textarea id="page-text-area" rows="10" spellcheck="false"></textarea>
+        <button class="btn btn--primary" id="btn-use-text">أضف النص كاقتباس</button>
+      </div>
+    </aside>
+  </section>
+
+  <!-- ============ SCANNER ============ -->
+  <section class="panel" id="panel-scanner">
+    <div class="scanstage">
+      <video id="scan-video" playsinline muted></video>
+      <div class="scancanvaswrap" id="scancanvaswrap" hidden><canvas id="scan-crop"></canvas></div>
+      <div class="scanbar">
+        <button class="btn btn--primary" id="btn-cam-start">تشغيل الكاميرا</button>
+        <button class="btn" id="btn-cam-shot" disabled>التقاط</button>
+        <label class="btn btn--ghost">اختيار صورة<input type="file" id="input-scan-image" accept="image/*" hidden /></label>
+        <span class="hint" id="scan-hint">الكاميرا تحتاج https أو localhost. على الكمبيوتر استخدم «اختيار صورة».</span>
+      </div>
+    </div>
+    <aside class="scanctl">
+      <h3>قص وتصحيح</h3>
+      <p class="hint">اسحب النقاط الأربع إلى أركان الصفحة، ثم اضغط «تصحيح المنظور».</p>
+      <button class="btn btn--primary" id="btn-scan-apply" disabled>تصحيح المنظور</button>
+      <div class="enh">
+        <label class="switch"><input type="checkbox" id="enh-gray" /><span>تدرّج رمادي</span></label>
+        <label class="field"><span>التباين <b id="enh-contrast-val">1.00</b></span><input type="range" id="enh-contrast" min="0.5" max="2.2" step="0.05" value="1" /></label>
+        <label class="field"><span>السطوع <b id="enh-brightness-val">1.00</b></span><input type="range" id="enh-brightness" min="0.6" max="1.7" step="0.02" value="1" /></label>
+        <label class="field"><span>أبيض وأسود <b id="enh-threshold-val">معطّل</b></span><input type="range" id="enh-threshold" min="0" max="255" step="1" value="0" /></label>
+        <button class="btn btn--ghost" id="btn-enh-reset">إعادة الضبط</button>
+      </div>
+      <div class="addbtns">
+        <button id="btn-scan-as-page">صفحة جديدة من الصورة</button>
+        <button id="btn-scan-as-image">أضف كصورة للمحرّر</button>
+        <button id="btn-scan-download">تنزيل الصورة</button>
+      </div>
+    </aside>
+  </section>
+</main>
+
+<input type="file" id="input-new-image" accept="image/*" hidden />
+<div class="toast" id="toast" hidden></div>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
