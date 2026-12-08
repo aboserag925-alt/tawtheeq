@@ -242,11 +242,14 @@ input[type=color] { width: 100%; height: 34px; padding: 2px; background: #101d18
 /* ---------- responsive ---------- */
 @media (max-width: 980px) {
   .app { height: auto; min-height: calc(100dvh - 59px); }
-  #panel-editor, #panel-source, #panel-scanner { grid-template-columns: 1fr; }
-  .panel.is-active { display: block; }
-  .side, .srcside, .scanctl { border-inline-start: 0; border-top: 1px solid var(--line); }
+  #panel-editor.is-active, #panel-source.is-active, #panel-scanner.is-active {
+    display: flex; flex-direction: column; height: auto;
+  }
   #panel-editor .stagewrap { order: -1; }
-  .stage { min-height: 52dvh; padding: 12px; }
+  #panel-scanner .scanstage { order: -1; min-height: 46dvh; }
+  #panel-source .srccol { order: -1; }
+  .side, .srcside, .scanctl { border-inline-start: 0; border-top: 1px solid var(--line); }
+  .stage { min-height: 46dvh; padding: 12px; }
   .appbar { flex-wrap: wrap; gap: 8px; padding: 8px 12px; }
   .brand__text span { display: none; }
   .tabs { order: 3; width: 100%; justify-content: space-between; }
