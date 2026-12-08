@@ -1,4 +1,5 @@
-import { PAGE_W, PAGE_H, el, uid, createPage, toArabicDigits, saveProject } from './state.js';
+import { PAGE_W, PAGE_H, el, uid, createPage, toArabicDigits, saveProject, saveAll, allProjects, importProjects } from './state.js';
+import { sourceLine, bookOf } from './book.js';
 import { createEditor } from './editor.js';
 import { pageToPng, projectToPdf, download, shareBlob, canvasToBlob } from './export.js';
 import * as pdfdoc from './pdfdoc.js';
@@ -64,7 +65,7 @@ export function initApp(project) {
     $('saved-tag').textContent = 'يُحفظ…';
     clearTimeout(saveTimer);
     saveTimer = setTimeout(async () => {
-      const ok = await saveProject(proj);
+      const ok = await saveAll(proj);
       $('saved-tag').textContent = ok ? 'محفوظ' : 'تعذّر الحفظ';
     }, 600);
   }
@@ -108,6 +109,7 @@ export function initApp(project) {
 
   // ---------------- rendering ----------------
   function renderAll() {
+    syncAutoSource();
     editor.render();
     updateChrome();
   }
@@ -596,6 +598,9 @@ export function initApp(project) {
       const addBtn = document.createElement('button');
       addBtn.textContent = 'أضف للصفحة';
       addBtn.addEventListener('click', () => addImageElement(id));
+      const quoteBtn = document.createElement('button');
+      quoteBtn.textContent = 'اقتباس + صورة الأصل';
+      quoteBtn.addEventListener('click', () => addQuoteWithSource(id));
       const delBtn = document.createElement('button');
       delBtn.textContent = 'حذف';
       delBtn.addEventListener('click', () => {
@@ -604,11 +609,111 @@ export function initApp(project) {
         renderClips();
         markDirty();
       });
-      bar.append(addBtn, delBtn);
+      bar.append(addBtn, quoteBtn, delBtn);
       card.append(img, bar);
       wrap.appendChild(card);
     });
   }
+
+
+  // ---------------- بطاقة الكتاب + فرق الصفحات + سطر المصدر ----------------
+  function syncAutoSource() {
+    for (const p of proj.pages) {
+      for (const e of p.elements) {
+        if (e.sourceAuto) e.text = sourceLine(proj, p.sourcePdfPage ?? 0);
+      }
+    }
+  }
+
+  const BOOK_FIELDS = ['title', 'author', 'editor', 'publisher', 'edition', 'year', 'volume'];
+  function fillBookForm() {
+    const b = bookOf(proj);
+    BOOK_FIELDS.forEach((k) => {
+      const input = $(`b-${k}`);
+      if (input) input.value = b[k] || '';
+    });
+    const off = $('b-offset');
+    if (off) off.value = Number(b.offset) || 0;
+  }
+  BOOK_FIELDS.forEach((k) => {
+    const input = $(`b-${k}`);
+    if (!input) return;
+    input.addEventListener('input', () => {
+      bookOf(proj)[k] = input.value;
+      renderAll();
+      markDirty();
+    });
+  });
+  const offsetInput = $('b-offset');
+  if (offsetInput) {
+    offsetInput.addEventListener('input', () => {
+      bookOf(proj).offset = Number(offsetInput.value) || 0;
+      renderAll();
+      markDirty();
+    });
+  }
+
+  // اقتباس + صورة الأصل جنب بعض
+  function addQuoteWithSource(assetId) {
+    const p = page();
+    const imgW = 320;
+    const gap = 24;
+    const top = 380;
+    const img = el('image', { x: MARGIN, y: top, w: imgW, h: 420, asset: assetId, fit: 'cover', border: true, z: 3 });
+    const quote = el('quote', {
+      x: MARGIN + imgW + gap,
+      y: top,
+      w: PAGE_W - MARGIN * 2 - imgW - gap,
+      text: 'اكتب الاقتباس هنا…',
+      size: 34,
+      highlight: true,
+      highlightColor: '#F5A57C',
+      padding: 16,
+      lineHeight: 1.7,
+      z: 2,
+    });
+    quote.origin = { assetId, text: '', pdfPage: p.sourcePdfPage ?? 0 };
+    p.elements.push(img, quote);
+    editor.select(quote.id);
+    renderAll();
+    refreshInspector();
+    markDirty();
+    toast('أُضيف الاقتباس مع صورة الأصل');
+  }
+
+  // ---------------- نسخة احتياطية لكل المشاريع ----------------
+  $('btn-backup-export')?.addEventListener('click', async () => {
+    const projects = await allProjects();
+    const others = projects.filter((p) => p.id !== proj.id);
+    const payload = { app: 'tawtheeq', version: 2, exportedAt: new Date().toISOString(), current: proj, projects: others };
+    const blob = new Blob([JSON.stringify(payload)], { type: 'application/json' });
+    download(blob, `tawtheeq-backup-${new Date().toISOString().slice(0, 10)}.json`);
+    toast(`تم تصدير نسخة احتياطية (${toArabicDigits(others.length + 1)} مشروع)`);
+  });
+  $('btn-backup-import')?.addEventListener('click', () => $('input-backup')?.click());
+  $('input-backup')?.addEventListener('change', async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const payload = JSON.parse(await file.text());
+      const { saved, first } = await importProjects(payload);
+      if (!saved) return toast('الملف لا يحتوي مشاريع');
+      toast(`تم استيراد ${toArabicDigits(saved)} مشروع`);
+      if (first && first.id !== proj.id) {
+        Object.keys(proj).forEach((k) => delete proj[k]);
+        Object.assign(proj, first);
+        await loadAssets();
+        renderAll();
+        fillBookForm();
+        refreshInspector();
+      }
+      markDirty();
+    } catch (err) {
+      console.error(err);
+      toast('تعذّر قراءة ملف النسخة الاحتياطية');
+    }
+  });
 
   // ---------------- scanner ----------------
   const scanner = createScanner();

@@ -1,4 +1,5 @@
 import { PAGE_W, PAGE_H, FONT_STACKS } from './state.js';
+import { isEdited } from './book.js';
 
 export function fontStr(el, size = el.size) {
   const fam = FONT_STACKS[el.font] || el.font || 'Amiri, serif';
@@ -141,6 +142,33 @@ export function computeBox(ctx, el, opts = {}) {
   return box;
 }
 
+// تنبيه ثابت على الصفحة (وفي التصدير) إن النص اتعدّل يدويًا بعد القص
+function drawEditedBadge(ctx, box) {
+  const label = 'النص معدّل يدويًا';
+  ctx.save();
+  ctx.font = '400 18px Cairo, sans-serif';
+  const padX = 9;
+  const w = ctx.measureText(label).width + padX * 2;
+  const h = 26;
+  const x = box.x;
+  const y = box.y + 2;
+  ctx.fillStyle = 'rgba(138, 90, 31, 0.92)';
+  ctx.beginPath();
+  const r = 6;
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = '#fff';
+  ctx.textAlign = 'right';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(label, x + w - padX, y + h / 2 + 1);
+  ctx.restore();
+}
+
 export function renderPage(ctx, page, opts = {}) {
   const boxes = {};
   ctx.save();
@@ -169,6 +197,7 @@ export function renderPage(ctx, page, opts = {}) {
       ctx.rect(box.x - 2, box.y - 2, box.w + 4, box.h + 4);
       ctx.clip();
       drawTextBlock(ctx, el, box);
+      if (isEdited(el)) drawEditedBadge(ctx, box);
       ctx.restore();
     } else if (el.type === 'image') drawImage(ctx, el, box, opts);
     else if (el.type === 'line') {

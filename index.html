@@ -124,6 +124,16 @@
         </div>
       </details>
 
+
+      <details class="sect" id="backup-sect">
+        <summary>نسخة احتياطية</summary>
+        <p class="hint">تصدير كل المشاريع في ملف واحد، واستيراده على أي جهاز.</p>
+        <div class="addbtns">
+          <button id="btn-backup-export">تصدير كل المشاريع</button>
+          <button id="btn-backup-import">استيراد نسخة</button>
+        </div>
+        <input type="file" id="input-backup" accept="application/json,.json" hidden />
+      </details>
       <details class="sect" open>
         <summary>هوية الصفحة — الغلاف واللوجو والختم</summary>
         <div class="assets">
@@ -219,6 +229,25 @@
       </div>
     </div>
     <aside class="srcside">
+
+      <details class="sect" id="book-card">
+        <summary>بطاقة الكتاب</summary>
+        <p class="hint">تتكتب مرة واحدة، وتتملي تلقائيًا في سطر المصدر لكل صفحة من الكتاب.</p>
+        <label class="field"><span>اسم الكتاب</span><input type="text" id="b-title" placeholder="اسم الكتاب" /></label>
+        <div class="row">
+          <label class="field"><span>المؤلف</span><input type="text" id="b-author" /></label>
+          <label class="field"><span>المحقق</span><input type="text" id="b-editor" /></label>
+        </div>
+        <div class="row">
+          <label class="field"><span>الناشر</span><input type="text" id="b-publisher" /></label>
+          <label class="field"><span>الطبعة</span><input type="text" id="b-edition" /></label>
+        </div>
+        <div class="row">
+          <label class="field"><span>السنة</span><input type="text" id="b-year" /></label>
+          <label class="field"><span>الجزء</span><input type="text" id="b-volume" /></label>
+        </div>
+        <label class="field"><span>فرق الصفحات (المطبوع = صفحة الـPDF + الفرق)</span><input type="number" id="b-offset" step="1" value="0" /></label>
+      </details>
       <h3>المقتطفات</h3>
       <p class="hint">كل مقطع تقصّه يُحفظ هنا، وتقدر تضيفه لأي صفحة.</p>
       <div class="clips" id="clips"></div>
