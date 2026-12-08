@@ -260,3 +260,38 @@ input[type=color] { width: 100%; height: 34px; padding: 2px; background: #101d18
   .stagebar__end { margin-inline-start: 0; }
   .srchead__tools { margin-inline-start: 0; flex-wrap: wrap; }
 }
+
+/* ---------- credit + about ---------- */
+.credit-bar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 10px 14px 14px;
+  font-size: 12.5px;
+  color: #6d6455;
+}
+.credit-bar__name { letter-spacing: .2px; }
+.credit-bar__link {
+  background: none;
+  border: 0;
+  padding: 2px 6px;
+  font: inherit;
+  color: #8a5a1f;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.about {
+  max-width: min(520px, 92vw);
+  border: 1px solid #e2d6bb;
+  border-radius: 16px;
+  padding: 20px 22px;
+  background: #FBF4E4;
+  color: #221d15;
+  line-height: 1.8;
+}
+.about::backdrop { background: rgba(20, 35, 29, .45); }
+.about h2 { margin: 0 0 8px; font-size: 20px; }
+.about p { margin: 0 0 10px; font-size: 14px; }
+.about__author { font-weight: 700; color: #14231d; }
+.about__ver { color: #6d6455; font-size: 12px; }

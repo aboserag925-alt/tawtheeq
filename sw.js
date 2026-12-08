@@ -1,4 +1,4 @@
-const CACHE = 'tawtheeq-v1';
+const CACHE = 'tawtheeq-v2';
 const CORE = [
   './',
   './index.html',
@@ -6,6 +6,7 @@ const CORE = [
   './js/main.js',
   './js/state.js',
   './js/render.js',
+  './js/fonts.js',
   './js/editor.js',
   './js/panels.js',
   './js/pdfdoc.js',

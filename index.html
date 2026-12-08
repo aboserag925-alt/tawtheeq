@@ -87,7 +87,6 @@
         </div>
         <div class="row row--tight">
           <label class="switch"><input type="checkbox" id="el-bold" /><span>عريض</span></label>
-          <label class="field"><span>الشفافية</span><input type="range" id="el-opacity" min="0.15" max="1" step="0.05" /></label>
         </div>
 
         <div class="imgctl" id="image-controls" hidden>
@@ -98,16 +97,19 @@
           <label class="switch"><input type="checkbox" id="el-border" /><span>إطار ذهبي</span></label>
         </div>
 
-        <div class="alignwrap">
-          <span class="lbl">محاذاة داخل الصفحة</span>
-          <div class="align-grid">
-            <button data-align="tr" title="أعلى يمين">↗</button><button data-align="tc" title="أعلى وسط">↑</button><button data-align="tl" title="أعلى يسار">↖</button>
-            <button data-align="mr" title="وسط يمين">→</button><button data-align="mc" title="وسط الصفحة">✛</button><button data-align="ml" title="وسط يسار">←</button>
-            <button data-align="br" title="أسفل يمين">↘</button><button data-align="bc" title="أسفل وسط">↓</button><button data-align="bl" title="أسفل يسار">↙</button>
+        <details class="sect" id="adv-sect">
+          <summary>متقدم</summary>
+          <div class="alignwrap">
+            <span class="lbl">محاذاة داخل الصفحة</span>
+            <div class="align-grid">
+              <button data-align="tr" title="أعلى يمين">↗</button><button data-align="tc" title="أعلى وسط">↑</button><button data-align="tl" title="أعلى يسار">↖</button>
+              <button data-align="mr" title="وسط يمين">→</button><button data-align="mc" title="وسط الصفحة">✛</button><button data-align="ml" title="وسط يسار">←</button>
+              <button data-align="br" title="أسفل يمين">↘</button><button data-align="bc" title="أسفل وسط">↓</button><button data-align="bl" title="أسفل يسار">↙</button>
+            </div>
           </div>
-        </div>
-
-        <label class="field"><span>تدوير <b id="el-rot-val">0°</b></span><input type="range" id="el-rot" min="-45" max="45" step="1" /></label>
+          <label class="field"><span>الشفافية</span><input type="range" id="el-opacity" min="0.15" max="1" step="0.05" /></label>
+          <label class="field"><span>تدوير <b id="el-rot-val">0°</b></span><input type="range" id="el-rot" min="-45" max="45" step="1" /></label>
+        </details>
       </div>
 
       <details class="sect" open>
@@ -261,6 +263,20 @@
 </main>
 
 <input type="file" id="input-new-image" accept="image/*" hidden />
+<footer class="credit-bar">
+  <span class="credit-bar__name">تصميم محمد سراج</span>
+  <button type="button" class="credit-bar__link" id="btn-about">عن التطبيق</button>
+</footer>
+
+<dialog id="about-dialog" class="about">
+  <h2>توثيق</h2>
+  <p>أداة عربية لتوثيق صفحات الكتب: تفتح PDF، تقص مقطعًا أو تقتبس نصه، تحرّر صفحة A4 بالغلاف واللوجو والختم، وتصدّر PNG وPDF. فيها سكانر للموبايل.</p>
+  <p>كل الشغل بيحصل جوه المتصفح: مفيش سيرفر ولا رفع لأي مكان، والبيانات محفوظة عندك على الجهاز. بعد أول فتح بتشتغل بدون نت.</p>
+  <p class="about__author">تصميم محمد سراج</p>
+  <p class="about__ver">الإصدار 0.1.0</p>
+  <form method="dialog"><button class="btn">إغلاق</button></form>
+</dialog>
+
 <div class="toast" id="toast" hidden></div>
 <script type="module" src="js/main.js"></script>
 </body>

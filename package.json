@@ -2,7 +2,7 @@
   "name": "tawtheeq",
   "version": "0.1.0",
   "private": true,
-  "description": "توثيق — أداة عربية تعمل داخل المتصفح لتوثيق صفحات الكتب: قص من PDF، تحرير صفحة A4، غلاف ولوجو وختم، تصدير PNG وPDF، وسكانر.",
+  "description": "توثيق — أداة عربية تعمل داخل المتصفح لتوثيق صفحات الكتب: قص من PDF، تحرير صفحة A4، غلاف ولوجو وختم، تصدير PNG وPDF، وسكانر. تصميم محمد سراج.",
   "type": "module",
   "scripts": {
     "start": "python3 -m http.server 8123",
@@ -11,5 +11,6 @@
   },
   "devDependencies": {
     "@playwright/test": "^1.56.0"
-  }
+  },
+  "author": "محمد سراج"
 }

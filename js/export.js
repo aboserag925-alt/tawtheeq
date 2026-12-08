@@ -1,5 +1,11 @@
 import { renderToCanvas } from './render.js';
 import { buildPdf } from './pdfwriter.js';
+import { ensureFonts, missingFonts } from './fonts.js';
+
+function guardFonts(pages) {
+  const missing = missingFonts(pages);
+  if (missing.length) throw new Error(`font-missing:${missing.join(',')}`);
+}
 
 export function canvasToBlob(canvas, type = 'image/png', quality) {
   return new Promise((resolve, reject) => {
@@ -15,18 +21,22 @@ function dataUrlToBytes(dataUrl) {
   return out;
 }
 
-export function renderPageCanvas(page, imageFor, scale = 2) {
+export async function renderPageCanvas(page, imageFor, scale = 2) {
+  await ensureFonts();
+  guardFonts([page]);
   return renderToCanvas(page, { imageFor }, scale);
 }
 
 export async function pageToPng(page, imageFor, scale = 2) {
-  const canvas = renderPageCanvas(page, imageFor, scale);
+  const canvas = await renderPageCanvas(page, imageFor, scale);
   return { blob: await canvasToBlob(canvas, 'image/png'), canvas };
 }
 
 export async function projectToPdf(pages, imageFor, scale = 2) {
+  await ensureFonts();
+  guardFonts(pages);
   const items = pages.map((page) => {
-    const canvas = renderPageCanvas(page, imageFor, scale);
+    const canvas = renderToCanvas(page, { imageFor }, scale);
     const jpeg = dataUrlToBytes(canvas.toDataURL('image/jpeg', 0.92));
     return { jpeg, w: canvas.width, h: canvas.height };
   });

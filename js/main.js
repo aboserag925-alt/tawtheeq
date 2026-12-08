@@ -1,15 +1,10 @@
 import { createProject, loadStoredProject } from './state.js';
+import { ensureFonts } from './fonts.js';
 import { initApp } from './panels.js';
 
 async function boot() {
   try {
-    await Promise.all([
-      document.fonts.load('400 40px Amiri'),
-      document.fonts.load('700 40px Amiri'),
-      document.fonts.load('400 16px Cairo'),
-      document.fonts.load('700 16px Cairo'),
-    ]);
-    await document.fonts.ready;
+    await ensureFonts();
   } catch (err) {
     console.warn('fonts', err);
   }
@@ -42,6 +37,14 @@ async function boot() {
 
   if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
     navigator.serviceWorker.register('./sw.js').catch((err) => console.warn('sw', err));
+  }
+
+  const aboutBtn = document.getElementById('btn-about');
+  const aboutDlg = document.getElementById('about-dialog');
+  if (aboutBtn && aboutDlg && typeof aboutDlg.showModal === 'function') {
+    aboutBtn.addEventListener('click', () => aboutDlg.showModal());
+  } else if (aboutBtn) {
+    aboutBtn.hidden = true;
   }
 
   document.body.dataset.ready = '1';

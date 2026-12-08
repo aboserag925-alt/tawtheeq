@@ -144,6 +144,9 @@ export function computeBox(ctx, el, opts = {}) {
 export function renderPage(ctx, page, opts = {}) {
   const boxes = {};
   ctx.save();
+  // اتجاه القاعدة عربي: بدون السطر ده كانفس التصدير المنفصل يرسم النص بترتيب LTR
+  // فتطلع «لا» و«ين» مقلوبة، بينما كانفس المعاينة (داخل مستند RTL) يطلع سليمًا.
+  ctx.direction = 'rtl';
   ctx.fillStyle = page.bg || '#FBF4E4';
   ctx.fillRect(0, 0, PAGE_W, PAGE_H);
   const els = [...page.elements].sort((a, b) => (a.z || 0) - (b.z || 0));

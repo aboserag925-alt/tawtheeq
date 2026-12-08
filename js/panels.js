@@ -366,7 +366,7 @@ export function initApp(project) {
       const { blob } = await pageToPng(page(), imageFor, 2);
       download(blob, `${safeName()}-${proj.active + 1}.png`);
       toast('تم تصدير الصفحة PNG بدقة مضاعفة');
-    } catch (err) { console.error(err); toast('تعذّر التصدير'); }
+    } catch (err) { console.error(err); toastExportError(err); }
   });
 
   $('btn-export-pdf').addEventListener('click', async () => {
@@ -374,8 +374,17 @@ export function initApp(project) {
       const blob = await projectToPdf(proj.pages, imageFor, 2);
       download(blob, `${safeName()}.pdf`);
       toast(`تم تصدير PDF (${toArabicDigits(proj.pages.length)} صفحة)`);
-    } catch (err) { console.error(err); toast('تعذّر التصدير'); }
+    } catch (err) { console.error(err); toastExportError(err); }
   });
+
+  function toastExportError(err) {
+    const msg = String(err?.message || '');
+    if (msg.startsWith('font-missing:')) {
+      toast(`الخط «${msg.split(':')[1]}» لم يُحمَّل — أعد المحاولة`);
+      return;
+    }
+    toast('تعذّر التصدير');
+  }
 
   $('btn-share').addEventListener('click', async () => {
     try {

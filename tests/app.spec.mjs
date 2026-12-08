@@ -195,6 +195,220 @@ test.describe('توثيق — النسخة الأولى', () => {
     expect(manifest.icons.length).toBeGreaterThanOrEqual(2);
   });
 
+  // الاختبار ده بيقارن صورة التصدير نفسها بالرسم المتوقع للنص في نفس الخط:
+  // لو الكانفس سقط على خط النظام (fallback) الشكل بيختلف تمامًا والفرق بيبقى كبير.
+  test('عرض كلمة «الحمد» في التصدير مطابق لمقاييس الخط نفسه — لكل الخطوط', async ({ page }) => {
+    await boot(page);
+    const results = {};
+    for (const font of ['Amiri', 'Cairo', 'serif']) {
+      results[font] = await page.evaluate(async ({ font }) => {
+        const { renderToCanvas } = await import('/js/render.js');
+        const { ensureFonts } = await import('/js/fonts.js');
+        await ensureFonts();
+        const word = 'الحمد';
+        const pageObj = { bg: '#ffffff', elements: [{ id: 't', type: 'text', x: 20, y: 20, w: 1000, text: word, size: 100, lineHeight: 1.8, align: 'right', color: '#000000', font, padding: 4 }] };
+        const c = renderToCanvas(pageObj, {}, 1);
+        const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+        let minX = 1e9;
+        let maxX = -1;
+        for (let y = 0; y < c.height; y++) {
+          for (let x = 0; x < c.width; x++) {
+            const i = (y * c.width + x) * 4;
+            const g = d[i] * 0.299 + d[i + 1] * 0.587 + d[i + 2] * 0.114;
+            if (g < 128) { if (x < minX) minX = x; if (x > maxX) maxX = x; }
+          }
+        }
+        const ctx = document.createElement('canvas').getContext('2d');
+        ctx.font = `400 100px ${font}, serif`;
+        return { inkW: maxX - minX + 1, advance: ctx.measureText(word).width };
+      }, { font });
+    }
+    for (const font of ['Amiri', 'Cairo']) {
+      const r = results[font];
+      expect(r.inkW, `حبر ${font}`).toBeGreaterThan(0.8 * r.advance);
+      expect(r.inkW, `حبر ${font}`).toBeLessThan(1.02 * r.advance);
+
+    }
+    // Amiri أضيق بكتير من خط النظام: لو حصل سقوط صامت الكلمة تطلع أعرض بـ ٧٠٪ تقريبًا
+    expect(Math.abs(results.Amiri.inkW - results.serif.inkW)).toBeGreaterThan(0.2 * results.Amiri.inkW);
+    // «الحمد» مشكّلة في Amiri = 1.336em؛ لو الحروف اتفكّت العرض يزيد أكتر من كده بكتير
+    expect(results.Amiri.advance).toBeGreaterThan(1.25 * 100);
+    expect(results.Amiri.advance).toBeLessThan(1.45 * 100);
+  });
+
+  test('صورة التصدير مطابقة للنص المتوقع في نفس الخط (تشكيل عربي)', async ({ page }) => {
+    await boot(page);
+    const WORD = 'الحمد';
+    const refs = {};
+    for (const font of ['Amiri', 'Cairo']) {
+      await page.evaluate(({ font, WORD }) => {
+        const old = document.getElementById('ref');
+        if (old) old.remove();
+        const d = document.createElement('div');
+        d.id = 'ref';
+        d.textContent = WORD;
+        d.style.cssText = 'position:fixed;left:0;top:0;z-index:99999;background:#fff;color:#000;direction:rtl;display:inline-block;padding:10px;' +
+          `font-family:${font}, serif;font-size:100px;line-height:1.6;white-space:nowrap`;
+        document.body.appendChild(d);
+      }, { font, WORD });
+      await page.evaluate(() => document.fonts.ready);
+      await page.waitForTimeout(200);
+      refs[font] = (await page.locator('#ref').screenshot()).toString('base64');
+    }
+    const res = await page.evaluate(async ({ refs, WORD }) => {
+      const { renderToCanvas } = await import('/js/render.js');
+      const { ensureFonts } = await import('/js/fonts.js');
+      await ensureFonts();
+      const load = (src) => new Promise((r) => { const i = new Image(); i.onload = () => r(i); i.src = src; });
+      const bbox = (img) => {
+        const c = document.createElement('canvas');
+        c.width = img.width;
+        c.height = img.height;
+        const x = c.getContext('2d');
+        x.drawImage(img, 0, 0);
+        const d = x.getImageData(0, 0, c.width, c.height).data;
+        let minX = 1e9;
+        let maxX = -1;
+        let minY = 1e9;
+        let maxY = -1;
+        for (let y = 0; y < c.height; y++) {
+          for (let px = 0; px < c.width; px++) {
+            const i = (y * c.width + px) * 4;
+            const g = d[i] * 0.299 + d[i + 1] * 0.587 + d[i + 2] * 0.114;
+            if (g < 128) {
+              if (px < minX) minX = px;
+              if (px > maxX) maxX = px;
+              if (y < minY) minY = y;
+              if (y > maxY) maxY = y;
+            }
+          }
+        }
+        return { minX, maxX, minY, maxY };
+      };
+      const norm = (img, size = 220) => {
+        const b = bbox(img);
+        const c = document.createElement('canvas');
+        c.width = size;
+        c.height = size;
+        const x = c.getContext('2d');
+        x.fillStyle = '#fff';
+        x.fillRect(0, 0, size, size);
+        const w = b.maxX - b.minX + 1;
+        const h = b.maxY - b.minY + 1;
+        const s = Math.min(size / w, size / h) * 0.95;
+        x.drawImage(img, b.minX, b.minY, w, h, (size - w * s) / 2, (size - h * s) / 2, w * s, h * s);
+        return x.getImageData(0, 0, size, size).data;
+      };
+      const mae = (a, b) => {
+        let sum = 0;
+        for (let i = 0; i < a.length; i += 4) {
+          const g1 = a[i] * 0.299 + a[i + 1] * 0.587 + a[i + 2] * 0.114;
+          const g2 = b[i] * 0.299 + b[i + 1] * 0.587 + b[i + 2] * 0.114;
+          sum += Math.abs(g1 - g2);
+        }
+        return sum / (a.length / 4);
+      };
+      const exportImg = async (font) => {
+        const pageObj = { bg: '#ffffff', elements: [{ id: 't', type: 'text', x: 20, y: 20, w: 1000, text: WORD, size: 100, lineHeight: 1.8, align: 'right', color: '#000000', font, padding: 4 }] };
+        return load(renderToCanvas(pageObj, {}, 1).toDataURL('image/png'));
+      };
+      const domAmiri = norm(await load('data:image/png;base64,' + refs['Amiri']));
+      const domCairo = norm(await load('data:image/png;base64,' + refs['Cairo']));
+      return {
+        amiri: mae(norm(await exportImg('Amiri')), domAmiri),
+        cairo: mae(norm(await exportImg('Cairo')), domCairo),
+        fallback: mae(norm(await exportImg('__tawtheeq_missing_font__')), domAmiri),
+      };
+    }, { refs, WORD });
+    expect(res.amiri, 'تصدير Amiri مقابل الرسم المتوقع').toBeLessThan(8);
+    expect(res.cairo, 'تصدير Cairo مقابل الرسم المتوقع').toBeLessThan(8);
+    expect(res.fallback, 'خط النظام لازم يبان مختلف').toBeGreaterThan(15);
+  });
+
+  test('التصدير يرفض خط غائب بدل ما يسقط على خط النظام', async ({ page }) => {
+    await boot(page);
+    const msg = await page.evaluate(async () => {
+      const { pageToPng } = await import('/js/export.js');
+      const pageObj = { bg: '#ffffff', elements: [{ id: 't', type: 'text', x: 10, y: 10, w: 200, text: 'لا إله إلا الله', size: 24, font: 'NoSuchFontXYZ' }] };
+      try {
+        await pageToPng(pageObj, () => null, 1);
+        return 'no-throw';
+      } catch (err) {
+        return String(err && err.message);
+      }
+    });
+    expect(msg).toContain('font-missing');
+  });
+
+  test('الخطوط محمّلة قبل الرسم ولا سقوط صامت لخط النظام', async ({ page }) => {
+    await boot(page);
+    const check = await page.evaluate(async () => {
+      const { ensureFonts, fontAvailable, fontActive } = await import('/js/fonts.js');
+      await ensureFonts();
+      return {
+        amiri: fontAvailable('Amiri'),
+        amiriBold: fontAvailable('Amiri', true),
+        cairo: fontAvailable('Cairo'),
+        cairoBold: fontAvailable('Cairo', true),
+        amiriActive: fontActive('Amiri'),
+        bogusActive: fontActive('NoSuchFontXYZ'),
+      };
+    });
+    expect(check.amiri).toBe(true);
+    expect(check.amiriBold).toBe(true);
+    expect(check.cairo).toBe(true);
+    expect(check.cairoBold).toBe(true);
+    expect(check.amiriActive, 'Amiri هو الخط المستخدم فعلًا').toBe(true);
+    expect(check.bogusActive, 'خط غير موجود لازم يبان غير مستخدم').toBe(false);
+  });
+
+  test('التصدير يشتغل مع كل خطوط القائمة', async ({ page }) => {
+    await boot(page);
+    for (const font of ['Amiri', 'Cairo', 'serif']) {
+      await page.evaluate((f) => {
+        const app = window.__tawtheeq;
+        app.project.pages[0].elements.forEach((el) => {
+          if (el.type === 'text' || el.type === 'bar' || el.type === 'quote') el.font = f;
+        });
+        app.editor.render();
+      }, font);
+      const [download] = await Promise.all([page.waitForEvent('download'), page.click('#btn-export-png')]);
+      const file = await download.path();
+      const { w, h } = pngSize(file);
+      expect(w, font).toBe(2480);
+      expect(h, font).toBe(3508);
+    }
+  });
+
+
+  test('يفتح ويصدّر وإحنا أوفلاين (service worker)', async ({ page, context }) => {
+    await boot(page);
+    await page.evaluate(async () => {
+      if (!('serviceWorker' in navigator)) return;
+      await navigator.serviceWorker.ready;
+      if (navigator.serviceWorker.controller) return;
+      await new Promise((resolve) => {
+        const done = () => resolve();
+        navigator.serviceWorker.addEventListener('controllerchange', done, { once: true });
+        setTimeout(done, 5000);
+      });
+    });
+    await page.waitForTimeout(500);
+    await context.setOffline(true);
+    try {
+      await page.reload();
+      await page.waitForSelector('body[data-ready="1"]', { timeout: 30_000 });
+      const [download] = await Promise.all([page.waitForEvent('download'), page.click('#btn-export-png')]);
+      const file = await download.path();
+      const { w, h } = pngSize(file);
+      expect(w).toBe(2480);
+      expect(h).toBe(3508);
+      await expect(page.locator('#canvas')).toBeVisible();
+    } finally {
+      await context.setOffline(false);
+    }
+  });
+
   test('يظهر على شاشة موبايل', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await boot(page);
