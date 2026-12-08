@@ -295,3 +295,7 @@ input[type=color] { width: 100%; height: 34px; padding: 2px; background: #101d18
 .about p { margin: 0 0 10px; font-size: 14px; }
 .about__author { font-weight: 700; color: #14231d; }
 .about__ver { color: #6d6455; font-size: 12px; }
+
+/* History controls stay touch-friendly and indicate unavailable actions. */
+#btn-undo, #btn-redo { min-height: 40px; }
+#btn-undo:disabled, #btn-redo:disabled { opacity: .42; cursor: not-allowed; }

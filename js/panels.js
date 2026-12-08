@@ -48,7 +48,7 @@ export function initApp(project) {
     stage: $('stage'),
     getPage: page,
     imageFor,
-    onChange: () => markDirty(),
+    onChange: (phase) => { if (phase !== 'live') markDirty(); },
     onSelect: () => refreshInspector(),
   });
 
@@ -61,7 +61,65 @@ export function initApp(project) {
     toastTimer = setTimeout(() => { t.hidden = true; }, 2800);
   }
 
+  // Bounded in-memory undo/redo. A completed pointer drag is one edit.
+  const past = [], future = [];
+  const MAX_HISTORY = 30, MAX_CHARS = 8 * 1024 * 1024;
+  let baseline = JSON.stringify(proj);
+  let restoring = false;
+  function historyButtons() {
+    $('btn-undo').disabled = restoring || !past.length;
+    $('btn-redo').disabled = restoring || !future.length;
+  }
+  function trimHistory(stack) {
+    let chars = stack.reduce((n, item) => n + item.length, 0);
+    while (stack.length > MAX_HISTORY || chars > MAX_CHARS) chars -= stack.shift().length;
+  }
+  function resetHistory() {
+    past.length = future.length = 0;
+    baseline = JSON.stringify(proj);
+    historyButtons();
+  }
+  function captureHistory() {
+    const next = JSON.stringify(proj);
+    if (baseline === next) return;
+    past.push(baseline);
+    trimHistory(past);
+    future.length = 0;
+    baseline = next;
+    historyButtons();
+  }
+  async function restoreHistory(direction) {
+    if (restoring) return;
+    const from = direction === 'undo' ? past : future;
+    const to = direction === 'undo' ? future : past;
+    if (!from.length) return;
+    restoring = true;
+    clearTimeout(saveTimer);
+    const previous = JSON.stringify(proj);
+    const target = from.pop();
+    to.push(previous);
+    trimHistory(to);
+    historyButtons();
+    const workspace = document.querySelector('main.app');
+    if (workspace) workspace.inert = true;
+    try {
+      await setProject(JSON.parse(target), true);
+      baseline = JSON.stringify(proj);
+      const ok = await saveAll(proj);
+      $('saved-tag').textContent = ok ? 'محفوظ' : 'تعذّر الحفظ';
+      if (!ok) toast('تعذّر حفظ التعديل المستعاد');
+    } finally {
+      if (workspace) workspace.inert = false;
+      restoring = false;
+      historyButtons();
+    }
+  }
+  $('btn-undo').addEventListener('click', () => void restoreHistory('undo'));
+  $('btn-redo').addEventListener('click', () => void restoreHistory('redo'));
+  historyButtons();
+
   function markDirty() {
+    if (!restoring) captureHistory();
     $('saved-tag').textContent = 'يُحفظ…';
     clearTimeout(saveTimer);
     saveTimer = setTimeout(async () => {
@@ -418,7 +476,7 @@ export function initApp(project) {
     } catch (err) { toast('ملف مشروع غير صالح'); }
   });
 
-  async function setProject(next) {
+  async function setProject(next, preserveHistory = false) {
     editor.select(null);
     Object.keys(proj).forEach(k => delete proj[k]);
     Object.assign(proj, next);
@@ -428,6 +486,7 @@ export function initApp(project) {
     renderAll();
     refreshInspector();
     $('saved-tag').textContent = 'محفوظ';
+    if (!preserveHistory) resetHistory();
   }
 
   // Bridge for the React local-project library; the editor owns persistence.
@@ -863,7 +922,13 @@ export function initApp(project) {
   // ---------------- shortcuts ----------------
   document.addEventListener('keydown', (e) => {
     const tag = (e.target.tagName || '').toLowerCase();
-    if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
+    if (tag === 'input' || tag === 'textarea' || tag === 'select' || e.target.isContentEditable || document.querySelector('dialog[open]')) return;
+    if (restoring) return;
+    if ((e.ctrlKey || e.metaKey) && ['z','y'].includes(e.key.toLowerCase())) {
+      e.preventDefault();
+      void restoreHistory(e.key.toLowerCase() === 'y' || e.shiftKey ? 'redo' : 'undo');
+      return;
+    }
     const sel = editor.selected;
     if (!sel) return;
     const step = e.shiftKey ? 12 : 2;
