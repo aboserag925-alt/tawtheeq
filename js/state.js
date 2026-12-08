@@ -93,35 +93,76 @@ function openDb() {
   });
 }
 
-export async function saveProject(project) {
+// Write all records in one transaction; report success only after commit.
+async function writeProjects(projects, current) {
+  const db = await openDb();
   try {
-    const db = await openDb();
     await new Promise((resolve, reject) => {
       const tx = db.transaction(STORE, 'readwrite');
-      tx.objectStore(STORE).put(JSON.parse(JSON.stringify(project)), KEY);
       tx.oncomplete = resolve;
-      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error || new Error('save-aborted'));
+      tx.onerror = () => reject(tx.error || new Error('save-failed'));
+      try {
+        const store = tx.objectStore(STORE);
+        for (const project of projects) store.put(project, 'project:' + project.id);
+        store.put(current, KEY);
+      } catch (err) {
+        tx.abort();
+        reject(err);
+      }
     });
-    db.close();
-    return true;
-  } catch (e) {
-    return false;
-  }
+  } finally { db.close(); }
+}
+
+export async function saveProject(project) {
+  return saveAll(project);
 }
 
 export async function saveAll(project) {
-  const ok = await saveProject(project);
   try {
-    const db = await openDb();
-    await new Promise((resolve, reject) => {
-      const tx = db.transaction(STORE, 'readwrite');
-      tx.objectStore(STORE).put(JSON.parse(JSON.stringify(project)), `project:${project.id || 'current'}`);
-      tx.oncomplete = resolve;
-      tx.onerror = () => reject(tx.error);
-    });
-    db.close();
-  } catch (e) { /* تجاهل */ }
-  return ok;
+    const snapshot = structuredClone(project);
+    await writeProjects([snapshot], snapshot);
+    return true;
+  } catch (err) { return false; }
+}
+
+const record = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+const safeId = value => typeof value === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(value) && !['__proto__','constructor','prototype'].includes(value);
+
+// Validate untrusted JSON before replacing the current project or writing any record.
+export function validateProject(input) {
+  if (!record(input) || !Array.isArray(input.pages) || !input.pages.length || input.pages.length > 500) throw new Error('invalid-project');
+  const project = structuredClone(input);
+  if (!project.id) project.id = uid('pr');
+  if (!safeId(project.id)) throw new Error('invalid-id');
+  project.assets = project.assets ?? {};
+  if (!record(project.assets)) throw new Error('invalid-assets');
+  for (const [id, asset] of Object.entries(project.assets)) {
+    if (!safeId(id) || !record(asset) || typeof asset.src !== 'string' || !/^data:image\/(?:png|jpeg|jpg|webp|gif|bmp|avif);base64,[A-Za-z0-9+/=]+$/i.test(asset.src)) throw new Error('invalid-asset');
+  }
+  const pageIds = new Set();
+  for (const page of project.pages) {
+    if (!record(page) || !safeId(page.id) || pageIds.has(page.id) || !Array.isArray(page.elements) || page.elements.length > 2000) throw new Error('invalid-page');
+    pageIds.add(page.id);
+    const ids = new Set();
+    for (const element of page.elements) {
+      if (!record(element) || !safeId(element.id) || ids.has(element.id) || !['bar','text','quote','image','line'].includes(element.type)) throw new Error('invalid-element');
+      ids.add(element.id);
+      for (const key of ['x','y','w','h','rot','size','z','opacity','padding','lineHeight']) {
+        if (element[key] !== undefined && (typeof element[key] !== 'number' || !Number.isFinite(element[key]))) throw new Error('invalid-number');
+      }
+      if (element.text !== undefined && typeof element.text !== 'string') throw new Error('invalid-text');
+      if (element.asset !== undefined && !safeId(element.asset)) throw new Error('invalid-asset-id');
+    }
+  }
+  project.active = Number.isInteger(project.active) ? Math.max(0, Math.min(project.pages.length - 1, project.active)) : 0;
+  project.name = typeof project.name === 'string' ? project.name : 'مشروع بلا اسم';
+  project.book = record(project.book) ? project.book : {};
+  for (const key of ['title','author','editor','publisher','edition','year','volume']) {
+    if (typeof project.book[key] !== 'string') project.book[key] = '';
+  }
+  project.book.offset = Number.isFinite(project.book.offset) ? project.book.offset : 0;
+  return project;
 }
 
 export async function allProjects() {
@@ -146,16 +187,13 @@ export async function allProjects() {
 }
 
 export async function importProjects(payload) {
-  const list = [];
-  if (payload && payload.current && payload.current.pages) list.push(payload.current);
-  if (payload && Array.isArray(payload.projects)) payload.projects.forEach((p) => { if (p && p.pages) list.push(p); });
-  let saved = 0;
-  for (const pr of list) {
-    if (!pr.id) pr.id = uid('pr');
-    await saveAll(pr);
-    saved += 1;
-  }
-  return { saved, first: list[0] || null };
+  if (!record(payload) || payload.app !== 'tawtheeq' || (payload.projects !== undefined && !Array.isArray(payload.projects))) throw new Error('invalid-backup');
+  const entries = [...(payload.current ? [payload.current] : []), ...(payload.projects || [])];
+  if (!entries.length) return { saved: 0, first: null };
+  const list = entries.map(validateProject);
+  if (new Set(list.map(p => p.id)).size !== list.length) throw new Error('duplicate-project');
+  await writeProjects(list, list[0]);
+  return { saved: list.length, first: list[0] };
 }
 
 export async function loadStoredProject() {
