@@ -24,7 +24,7 @@ export function sourceLine(project, pdfPage) {
   const b = bookOf(project);
   const bits = [];
   if (b.title) bits.push(`«${b.title}»`);
-  if (b.author) bits.push(`لـ${b.author}`);
+  if (b.author) bits.push(`تأليف ${b.author}`);
   if (b.editor) bits.push(`تحقيق ${b.editor}`);
   if (b.publisher) bits.push(b.publisher);
   if (b.edition) bits.push(`الطبعة ${b.edition}`);

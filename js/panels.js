@@ -1,6 +1,7 @@
-import { PAGE_W, PAGE_H, el, uid, createPage, toArabicDigits, saveProject, saveAll, allProjects, importProjects, validateProject, templatePage, saveTemplate, createProject, allTemplates } from './state.js';
+import { PAGE_W, PAGE_H, el, uid, createPage, createProject, toArabicDigits, saveProject, saveAll, allProjects, importProjects, validateProject, templatePage, saveTemplate, allTemplates, SAMPLE } from './state.js';
 import { sourceLine, bookOf, printedPage } from './book.js';
-import { createEditor } from './editor.js';
+import { createEditor, bottomLimit, overflowOf } from './editor.js';
+import { layoutText, computeBox } from './render.js';
 import { pageToPng, projectToPdf, download, shareBlob, canvasToBlob } from './export.js';
 import * as pdfdoc from './pdfdoc.js';
 import { createScanner } from './scanner.js';
@@ -50,7 +51,56 @@ export function initApp(project) {
     imageFor,
     onChange: (phase) => { if (phase !== 'live') markDirty(); },
     onSelect: () => { refreshInspector(); publishLayers(); },
+    onLayout: (el) => showOverflow(el),
   });
+
+  // ---------------- نص أطول من الصفحة ----------------
+  const measureCtx = document.createElement('canvas').getContext('2d');
+  function showOverflow(el) {
+    document.body.classList.toggle('has-selection', !!el);
+    const over = el ? editor.overflow(el) : 0;
+    $('overflow-warn').hidden = !over;
+    if (!over) return;
+    const L = layoutText(measureCtx, el);
+    const lines = Math.max(1, Math.ceil(over / L.lh));
+    $('overflow-msg').textContent = `النص يتجاوز المساحة المتاحة بحوالي ${toArabicDigits(lines)} سطر، والجزء الزائد لن يظهر كاملًا في التصدير. صغّر الخط، أو انقل الزائد إلى صفحة جديدة.`;
+  }
+
+  // يقسم النص عند آخر سطر يتسع، وينقل الباقي إلى صفحة جديدة بعد الحالية بنفس التنسيق
+  function splitOverflow(target) {
+    const L = layoutText(measureCtx, target);
+    const room = bottomLimit(page(), target) - target.y - L.pad * 2;
+    const fit = Math.max(0, Math.floor(room / L.lh));
+    if (fit >= L.lines.length) return false;
+    const join = (lines) => lines.map((l, i) => l.text + (i === lines.length - 1 ? '' : l.paraEnd ? '\n' : ' ')).join('').trim();
+    const keep = join(L.lines.slice(0, fit));
+    const rest = join(L.lines.slice(fit));
+    const title = page().elements.find((e) => e.type === 'bar')?.text || 'عنوان الصفحة';
+    const next = createPage(title);
+    const samples = new Set([SAMPLE.text1, SAMPLE.quote, SAMPLE.text2]);
+    next.elements = next.elements.filter((e) => !samples.has(e.text));
+    const moved = { ...JSON.parse(JSON.stringify(target)), id: uid(target.type), text: rest, y: 168 };
+    next.elements.push(moved);
+    if (keep) target.text = keep;
+    else page().elements = page().elements.filter((e) => e.id !== target.id);
+    proj.pages.splice(proj.active + 1, 0, next);
+    gotoPage(proj.active + 1);
+    editor.select(moved.id);
+    markDirty();
+    return true;
+  }
+
+  function overflowingPages() {
+    const out = [];
+    proj.pages.forEach((pg, i) => {
+      if (pg.elements.some((e) => overflowOf(pg, e, computeBox(measureCtx, e)) > 0)) out.push(toArabicDigits(i + 1));
+    });
+    return out;
+  }
+  function warnOverflowAfterExport() {
+    const bad = overflowingPages();
+    if (bad.length) setTimeout(() => toast(`تنبيه: نص خارج حدود الصفحة ${bad.join('، ')}`), 1600);
+  }
 
   let toastTimer = null;
   // تأكيد داخل التطبيق (بدل confirm الذي يوقف الصفحة)
@@ -489,6 +539,7 @@ export function initApp(project) {
       const { blob } = await pageToPng(page(), imageFor, 2);
       download(blob, `${safeName()}-${proj.active + 1}.png`);
       toast('تم تصدير الصفحة PNG بدقة مضاعفة');
+      warnOverflowAfterExport();
     } catch (err) { console.error(err); toastExportError(err); }
   });
 
@@ -498,6 +549,7 @@ export function initApp(project) {
       download(blob, `${safeName()}.pdf`);
       const kind = blob.textMode === 'text' ? 'نصّي قابل للبحث' : 'صور';
       toast(`تم تصدير PDF ${kind} (${toArabicDigits(proj.pages.length)} صفحة)`);
+      warnOverflowAfterExport();
     } catch (err) { console.error(err); toastExportError(err); }
   });
 
@@ -584,6 +636,45 @@ export function initApp(project) {
   });
 
   $('project-name').addEventListener('input', (e) => { proj.name = e.target.value; markDirty(); });
+  $('project-name').addEventListener('change', () => refreshProjectList());
+
+  $('btn-insp-done').addEventListener('click', () => editor.select(null));
+  $('btn-split-overflow').addEventListener('click', () => {
+    const sel = editor.selected;
+    if (sel && splitOverflow(sel)) toast('نُقل الجزء الزائد إلى صفحة جديدة');
+  });
+
+  // ---------------- مشاريع متعددة على الجهاز ----------------
+  async function refreshProjectList() {
+    const list = await allProjects().catch(() => []);
+    if (!list.some((p) => p.id === proj.id)) list.unshift(proj);
+    const select = $('project-switch');
+    select.innerHTML = '';
+    for (const p of list) {
+      const opt = document.createElement('option');
+      opt.value = p.id;
+      opt.textContent = (p.id === proj.id ? proj.name : p.name) || 'مشروع بلا اسم';
+      opt.selected = p.id === proj.id;
+      select.appendChild(opt);
+    }
+  }
+  async function switchTo(next) {
+    clearTimeout(saveTimer);
+    if (!await saveAll(proj) || !await saveAll(next)) { toast('تعذّر الحفظ على الجهاز'); return false; }
+    await setProject(next);
+    return true;
+  }
+  $('project-switch').addEventListener('change', async (e) => {
+    const target = (await allProjects().catch(() => [])).find((p) => p.id === e.target.value);
+    if (!target || target.id === proj.id) return;
+    if (await switchTo(structuredClone(target))) toast(`فُتح مشروع «${proj.name || 'بلا اسم'}»`);
+  });
+  $('btn-new-project').addEventListener('click', async () => {
+    if (!await confirmAction('بدء مشروع جديد؟ المشروع الحالي يبقى محفوظًا على جهازك، وترجع إليه من قائمة «مشاريعك».', 'مشروع جديد')) return;
+    const fresh = createProject();
+    if (await switchTo(fresh)) toast('بدأ مشروع جديد');
+  });
+  refreshProjectList();
 
   $('btn-save-project').addEventListener('click', () => {
     const blob = new Blob([JSON.stringify(proj)], { type: 'application/json' });
@@ -614,6 +705,7 @@ export function initApp(project) {
     fillBookForm();
     renderAll();
     refreshInspector();
+    refreshProjectList();
     $('saved-tag').textContent = 'محفوظ';
     if (!preserveHistory) resetHistory();
   }
@@ -722,6 +814,11 @@ export function initApp(project) {
       sourceKind = 'pdf';
       $('viewer-hint').hidden = true;
       $('viewer-inner').hidden = false;
+      // على الجوال يفتح الكتاب بعرض الشاشة بدل أن يكون أعرض منها
+      if (window.innerWidth <= 600) {
+        const fit = await pdfdoc.fitWidthScale($('pdf-viewer').clientWidth - 16);
+        if (fit) { pdfdoc.doc.scale = fit; $('pdf-zoom').value = String(fit); }
+      }
       await renderSource();
       toast('تم فتح الكتاب');
     } catch (err) {
@@ -1069,6 +1166,7 @@ export function initApp(project) {
       $('scancanvaswrap').hidden=true;
       $('scan-hint').textContent='الكاميرا تعمل — وجّهها نحو الصفحة';
     } catch(err) {
+      console.error(err);
       if(request!==cameraRequest) return;
       stopCameraUI();
       toast('تعذّر تشغيل الكاميرا — تحقّق من الإذن أو اختر صورة');

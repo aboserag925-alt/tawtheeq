@@ -153,3 +153,11 @@ export async function cropFromPdf(displayCanvas, rect, dpi = CROP_DPI) {
   await page.render({ canvasContext: ctx, viewport }).promise;
   return out.toDataURL('image/jpeg', 0.92);
 }
+
+// مقياس يجعل عرض الصفحة الحالية مساويًا للعرض المعطى (بالبكسل)
+export async function fitWidthScale(width) {
+  if (!doc.pdf || !(width > 0)) return null;
+  const page = await doc.pdf.getPage(doc.page);
+  const w = page.getViewport({ scale: 1 }).width;
+  return Math.max(0.5, Math.min(2.5, Math.round((width / w) * 100) / 100));
+}

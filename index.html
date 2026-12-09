@@ -27,9 +27,6 @@
     <button type="button" class="btn btn--ghost" id="btn-undo" title="Ctrl+Z" disabled>تراجع</button>
     <button type="button" class="btn btn--ghost" id="btn-redo" title="Ctrl+Shift+Z" disabled>إعادة</button>
     <button class="btn btn--ghost" id="btn-add-page">+ صفحة</button>
-    <button class="btn btn--ghost" id="btn-save-project">حفظ</button>
-    <button class="btn btn--ghost" id="btn-open-project">فتح</button>
-    <input type="file" id="input-open-project" accept="application/json,.json" hidden />
   </div>
 </header>
 
@@ -44,12 +41,19 @@
         <div class="side__head">
           <span class="pill" id="el-type">نص</span>
           <div class="layers">
-            <button class="iconbtn" data-layer="front" title="إلى الأمام">▲</button>
-            <button class="iconbtn" data-layer="forward" title="أمام خطوة">△</button>
-            <button class="iconbtn" data-layer="backward" title="خلف خطوة">▽</button>
-            <button class="iconbtn" data-layer="back" title="إلى الخلف">▼</button>
-            <button class="iconbtn iconbtn--danger" data-layer="del" title="حذف">✕</button>
+            <button class="iconbtn" data-layer="front" title="إلى الأمام (فوق كل العناصر)" aria-label="إلى الأمام">▲</button>
+            <button class="iconbtn" data-layer="forward" title="أمام خطوة" aria-label="أمام خطوة">△</button>
+            <button class="iconbtn" data-layer="backward" title="خلف خطوة" aria-label="خلف خطوة">▽</button>
+            <button class="iconbtn" data-layer="back" title="إلى الخلف (تحت كل العناصر)" aria-label="إلى الخلف">▼</button>
+            <button class="iconbtn iconbtn--danger" data-layer="del" title="حذف العنصر" aria-label="حذف العنصر">✕</button>
           </div>
+          <button class="btn btn--primary insp-done" id="btn-insp-done" type="button">تم</button>
+        </div>
+        <p class="layers-hint">الأسهم: ترتيب العنصر فوق أو تحت غيره · ✕ حذف</p>
+
+        <div class="overflow-warn" id="overflow-warn" role="status" hidden>
+          <p id="overflow-msg">النص أطول من المساحة المتاحة في الصفحة.</p>
+          <button class="btn btn--ghost" id="btn-split-overflow" type="button">انقل الزائد إلى صفحة جديدة</button>
         </div>
 
         <label class="field" id="field-text"><span>النص</span><textarea id="el-text" rows="4" spellcheck="false"></textarea></label>
@@ -168,7 +172,17 @@
         <label class="field"><span>رقم صفحة المصدر PDF (اختياري)</span><input type="number" id="source-page-number" min="1" step="1" placeholder="غير محدد"/></label>
         <p class="hint" id="source-printed-number"></p>
         <p class="hint" id="source-lock-hint" hidden>رقم صفحة PDF مرتبط بمصدر مقتطف موجود. استخدم فرق الصفحات لتصحيح الرقم المطبوع.</p>
-        <p class="hint">أزرار التصدير (PNG وPDF والمشاركة) أعلى مساحة الصفحة. كل المعالجة داخل متصفحك: لا يُرفع أي ملف إلى أي سيرفر، والمشروع يُحفظ تلقائيًا على جهازك.</p>
+        <div class="row">
+          <label class="field"><span>مشاريعك على هذا الجهاز</span><select id="project-switch"></select></label>
+          <button class="btn btn--ghost" id="btn-new-project" type="button">مشروع جديد</button>
+        </div>
+        <p class="hint">المشروع يُحفظ تلقائيًا على جهازك. لنقله إلى جهاز آخر نزّل ملفه ثم افتحه هناك.</p>
+        <div class="addbtns">
+          <button id="btn-save-project">تنزيل ملف المشروع</button>
+          <button id="btn-open-project">فتح ملف مشروع</button>
+        </div>
+        <input type="file" id="input-open-project" accept="application/json,.json" hidden />
+        <p class="hint">أزرار التصدير (PNG وPDF والمشاركة) أعلى مساحة الصفحة. كل المعالجة داخل متصفحك: لا يُرفع أي ملف إلى أي خادم.</p>
       </details>
     </aside>
 
@@ -181,8 +195,8 @@
         </div>
         <div class="stagebar__mid">
           <label class="field field--inline"><span>تكبير</span><input type="range" id="zoom" min="0.4" max="2.5" step="0.05" value="1" /></label>
-          <button class="iconbtn" id="btn-dup-page" title="تكرار الصفحة">⧉</button>
-          <button class="iconbtn iconbtn--danger" id="btn-del-page" title="حذف الصفحة">🗑</button>
+          <button class="iconbtn iconbtn--label" id="btn-dup-page" title="تكرار الصفحة" aria-label="تكرار الصفحة">⧉ <small>تكرار</small></button>
+          <button class="iconbtn iconbtn--danger iconbtn--label" id="btn-del-page" title="حذف الصفحة" aria-label="حذف الصفحة">🗑 <small>حذف</small></button>
         </div>
         <div class="stagebar__end">
           <button class="btn btn--ghost" id="btn-export-png">PNG ×2</button>
@@ -240,7 +254,7 @@
 
       <details class="sect" id="book-card">
         <summary>بطاقة الكتاب</summary>
-        <p class="hint">تتكتب مرة واحدة، وتتملي تلقائيًا في سطر المصدر لكل صفحة من الكتاب.</p>
+        <p class="hint">تُكتب مرة واحدة، وتُملأ تلقائيًا في سطر المصدر لكل صفحة من الكتاب.</p>
         <label class="field"><span>اسم الكتاب</span><input type="text" id="b-title" placeholder="اسم الكتاب" /></label>
         <div class="row">
           <label class="field"><span>المؤلف</span><input type="text" id="b-author" /></label>
@@ -257,7 +271,7 @@
         <label class="field"><span>فرق الصفحات (المطبوع = صفحة الـPDF + الفرق)</span><input type="number" id="b-offset" step="1" value="0" /></label>
       </details>
       <h3>المقتطفات</h3>
-      <p class="hint">كل مقطع تقصّه يُحفظ هنا، وتقدر تضيفه لأي صفحة.</p>
+      <p class="hint">كل مقطع تقصّه يُحفظ هنا، ويمكنك إضافته إلى أي صفحة.</p>
       <div class="clips" id="clips"></div>
       <div id="page-text-panel" hidden>
         <h3>نص الصفحة</h3>
@@ -332,7 +346,7 @@
 <dialog id="about-dialog" class="about">
   <h2>توثيق</h2>
   <p>أداة عربية لتوثيق صفحات الكتب: تفتح PDF، تقص مقطعًا أو تقتبس نصه، تحرّر صفحة A4 بالغلاف واللوجو والختم، وتصدّر PNG وPDF. فيها سكانر للموبايل.</p>
-  <p>كل الشغل بيحصل جوه المتصفح: مفيش سيرفر ولا رفع لأي مكان، والبيانات محفوظة عندك على الجهاز. بعد أول فتح بتشتغل بدون نت.</p>
+  <p>كل العمل يجري داخل المتصفح: لا خادم ولا رفع لأي ملف، والبيانات محفوظة على جهازك. بعد أول فتح يعمل التطبيق دون اتصال بالإنترنت.</p>
   <p class="about__author">تصميم محمد سراج</p>
   <p class="about__ver">الإصدار 0.1.0</p>
   <form method="dialog"><button class="btn">إغلاق</button></form>
