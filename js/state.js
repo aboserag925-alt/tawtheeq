@@ -156,6 +156,7 @@ export function validateProject(input) {
       if (element.asset !== undefined && !safeId(element.asset)) throw new Error('invalid-asset-id');
     }
   }
+  if(project.pdfSource !== undefined && (!record(project.pdfSource) || !/^[a-f0-9]{64}$/.test(project.pdfSource.fingerprint || '') || typeof project.pdfSource.name !== 'string')) throw Error('invalid-pdf-source');
   project.active = Number.isInteger(project.active) ? Math.max(0, Math.min(project.pages.length - 1, project.active)) : 0;
   project.name = typeof project.name === 'string' ? project.name : 'مشروع بلا اسم';
   project.book = record(project.book) ? project.book : {};

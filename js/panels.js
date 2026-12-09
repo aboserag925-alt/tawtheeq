@@ -653,9 +653,18 @@ export function initApp(project) {
   let sourceEpoch=0;
   function clearExtraction(){ extractedSource=null; $('page-text-panel').hidden=true; $('page-text-area').value=''; }
   function attachSource(target,origin){
-    if(origin?.pdfPage && !target.sourcePdfPage) target.sourcePdfPage=origin.pdfPage;
-    // Existing page reference is never silently replaced by a second source.
-    else if(origin?.pdfPage && target.sourcePdfPage!==origin.pdfPage) toast('المقتطف من صفحة أخرى — راجع رقم المصدر');
+    if(!origin?.pdfPage) return true;
+    if(origin.fingerprint && proj.pdfSource?.fingerprint && proj.pdfSource.fingerprint!==origin.fingerprint) {
+      toast('هذا PDF من كتاب مختلف — أنشئ مشروعًا جديدًا له');
+      return false;
+    }
+    if(target.sourcePdfPage && target.sourcePdfPage!==origin.pdfPage) {
+      toast('المقتطف من صفحة أخرى — أضف صفحة توثيق جديدة');
+      return false;
+    }
+    if(origin.fingerprint && !proj.pdfSource) proj.pdfSource={fingerprint:origin.fingerprint,name:origin.name};
+    if(!target.sourcePdfPage) target.sourcePdfPage=origin.pdfPage;
+    return true;
   }
   $('input-pdf').addEventListener('change', async (e) => {
     const file = e.target.files?.[0];
@@ -709,7 +718,7 @@ export function initApp(project) {
     if (!pdfdoc.doc.pdf) return;
     const epoch=++sourceEpoch;
     visibleSource=null;clearExtraction();
-    const source={kind:'pdf',name:pdfdoc.doc.name,pdfPage:pdfdoc.doc.page};
+    const source={kind:'pdf',name:pdfdoc.doc.name,pdfPage:pdfdoc.doc.page,fingerprint:pdfdoc.doc.fingerprint};
     renderQueue=renderQueue.catch(()=>{}).then(async()=>{
       if(epoch!==sourceEpoch) return;
       $('pdf-pageinfo').textContent = 'صفحة '+toArabicDigits(source.pdfPage)+' من '+toArabicDigits(pdfdoc.doc.numPages);
@@ -798,8 +807,8 @@ export function initApp(project) {
     if (!visibleSource || !canvas.width) return toast('افتح صفحة أولًا');
     const dataUrl = canvas.toDataURL('image/jpeg', 0.94);
     const id = `clip-${uid('c').split('-')[1]}`;
+    if(!attachSource(page(),visibleSource)) return;
     proj.assets[id] = { src: dataUrl, name: 'صفحة', origin: structuredClone(visibleSource) };
-    attachSource(page(),visibleSource);
     await loadAsset(id);
     addImageElement(id, { x: MARGIN, y: 168, w: PAGE_W - MARGIN * 2, h: 1200 });
     markDirty();
@@ -823,7 +832,7 @@ export function initApp(project) {
     const node = ADD.quote();
     node.text = text;
     node.origin=structuredClone(extractedSource);
-    attachSource(page(),node.origin);
+    if(!attachSource(page(),node.origin)) return;
     node.z = Math.max(0, ...page().elements.map((e) => e.z ?? 0)) + 1;
     page().elements.push(node);
     editor.select(node.id);
@@ -855,7 +864,7 @@ export function initApp(project) {
       if(a.origin?.pdfPage){ const meta=document.createElement('p');meta.className='hint';meta.textContent=a.origin.name+' — PDF '+toArabicDigits(a.origin.pdfPage);card.append(meta); }
       const addBtn = document.createElement('button');
       addBtn.textContent = 'أضف للصفحة';
-      addBtn.addEventListener('click', () => { attachSource(page(),a.origin); addImageElement(id); });
+      addBtn.addEventListener('click', () => { if(attachSource(page(),a.origin)) addImageElement(id); });
       const quoteBtn = document.createElement('button');
       quoteBtn.textContent = 'اقتباس + صورة الأصل';
       quoteBtn.addEventListener('click', () => addQuoteWithSource(id));
@@ -931,7 +940,7 @@ export function initApp(project) {
       z: 2,
     });
     quote.origin = { ...structuredClone(proj.assets[assetId]?.origin || {}), assetId, text: '' };
-    attachSource(p,quote.origin);
+    if(!attachSource(p,quote.origin)) return;
     p.elements.push(img, quote);
     editor.select(quote.id);
     renderAll();
