@@ -10,7 +10,7 @@
     "assets": "node scripts/build-assets.mjs"
   },
   "devDependencies": {
-    "@playwright/test": "^1.56.0"
+    "@playwright/test": "1.56.0"
   },
   "author": "محمد سراج"
 }
