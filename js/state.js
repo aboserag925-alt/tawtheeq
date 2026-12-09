@@ -48,14 +48,14 @@ export const SAMPLE = {
 export function createPage(title = SAMPLE.title) {
   return {
     id: uid('pg'),
-    sourcePdfPage: 56,
+    sourcePdfPage: null,
     bg: '#FBF4E4',
     elements: [
       el('bar', { x: 0, y: 0, w: PAGE_W, h: 104, text: title, z: 10 }),
       el('text', { x: 64, y: 168, w: 1112, text: SAMPLE.text1, size: 38, z: 2 }),
       el('quote', { x: 64, y: 560, w: 1112, text: SAMPLE.quote, size: 36, highlight: true, highlightColor: '#F5A57C', padding: 18, lineHeight: 1.7, z: 2 }),
       el('text', { x: 64, y: 900, w: 1112, text: SAMPLE.text2, size: 38, z: 2 }),
-      el('text', { x: 560, y: 1452, w: 120, text: '٥٦', size: 34, align: 'center', padding: 0, z: 2 }),
+      el('text', { x: 560, y: 1452, w: 120, text: '', size: 34, align: 'center', padding: 0, z: 2 }),
       el('line', { x: 64, y: 1548, w: 1112, h: 2, z: 1 }),
       el('text', { x: 64, y: 1562, w: 1112, text: SAMPLE.source, size: 26, align: 'right', lineHeight: 1.6, padding: 0, z: 2, sourceAuto: true }),
       el('image', { id: 'el-cover', x: 64, y: 1600, w: 96, h: 132, asset: 'cover', z: 3 }),

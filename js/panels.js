@@ -1,5 +1,5 @@
 import { PAGE_W, PAGE_H, el, uid, createPage, toArabicDigits, saveProject, saveAll, allProjects, importProjects, validateProject, templatePage, saveTemplate, createProject, allTemplates } from './state.js';
-import { sourceLine, bookOf } from './book.js';
+import { sourceLine, bookOf, printedPage } from './book.js';
 import { createEditor } from './editor.js';
 import { pageToPng, projectToPdf, download, shareBlob, canvasToBlob } from './export.js';
 import * as pdfdoc from './pdfdoc.js';
@@ -232,6 +232,9 @@ export function initApp(project) {
       strip.appendChild(b);
     });
     $('project-name').value = proj.name || '';
+    $('source-page-number').value = page()?.sourcePdfPage ?? '';
+    const printed = printedPage(proj,page()?.sourcePdfPage);
+    $('source-printed-number').textContent = printed === null ? 'رقم الصفحة المطبوع غير محدد' : 'الصفحة المطبوعة: '+toArabicDigits(printed);
   }
 
   // ---------------- inspector ----------------
@@ -636,13 +639,35 @@ export function initApp(project) {
     } catch { d.resolve(false); }
   });
 
+  $('source-page-number').addEventListener('change',()=>{
+    const raw=$('source-page-number').value;
+    const n=Number(raw);
+    page().sourcePdfPage=raw && Number.isInteger(n) && n>0 ? n : null;
+    renderAll();markDirty();
+  });
+
   // ---------------- source: PDF & images ----------------
+  let visibleSource=null;
+  let extractedSource=null;
+  let renderQueue=Promise.resolve();
+  let sourceEpoch=0;
+  function clearExtraction(){ extractedSource=null; $('page-text-panel').hidden=true; $('page-text-area').value=''; }
+  function attachSource(target,origin){
+    if(origin?.pdfPage && !target.sourcePdfPage) target.sourcePdfPage=origin.pdfPage;
+    // Existing page reference is never silently replaced by a second source.
+    else if(origin?.pdfPage && target.sourcePdfPage!==origin.pdfPage) toast('المقتطف من صفحة أخرى — راجع رقم المصدر');
+  }
   $('input-pdf').addEventListener('change', async (e) => {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
     try {
+      const epoch=++sourceEpoch;
+      visibleSource=null; clearExtraction();
+      await renderQueue.catch(()=>{});
+      if(epoch!==sourceEpoch) return;
       await pdfdoc.openPdf(file);
+      if(epoch!==sourceEpoch) return;
       $('viewer-hint').hidden = true;
       $('viewer-inner').hidden = false;
       await renderSource();
@@ -657,9 +682,14 @@ export function initApp(project) {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
+    const epoch=++sourceEpoch;
+    visibleSource=null;clearExtraction();
+    await renderQueue.catch(()=>{});
+    if(epoch!==sourceEpoch) return;
     const src = await fileToDataUrl(file);
     const img = new Image();
     img.onload = () => {
+      if(epoch!==sourceEpoch) return;
       const canvas = $('pdf-canvas');
       canvas.width = img.naturalWidth;
       canvas.height = img.naturalHeight;
@@ -670,14 +700,23 @@ export function initApp(project) {
       $('viewer-hint').hidden = true;
       $('viewer-inner').hidden = false;
       $('pdf-pageinfo').textContent = 'صورة صفحة';
+      visibleSource={kind:'image',name:file.name,pdfPage:null};
     };
     img.src = src;
   });
 
   async function renderSource() {
     if (!pdfdoc.doc.pdf) return;
-    $('pdf-pageinfo').textContent = `صفحة ${toArabicDigits(pdfdoc.doc.page)} من ${toArabicDigits(pdfdoc.doc.numPages)}`;
-    await pdfdoc.renderPdfPage({ canvas: $('pdf-canvas'), textLayer: $('text-layer') });
+    const epoch=++sourceEpoch;
+    visibleSource=null;clearExtraction();
+    const source={kind:'pdf',name:pdfdoc.doc.name,pdfPage:pdfdoc.doc.page};
+    renderQueue=renderQueue.catch(()=>{}).then(async()=>{
+      if(epoch!==sourceEpoch) return;
+      $('pdf-pageinfo').textContent = 'صفحة '+toArabicDigits(source.pdfPage)+' من '+toArabicDigits(pdfdoc.doc.numPages);
+      await pdfdoc.renderPdfPage({canvas:$('pdf-canvas'),textLayer:$('text-layer')});
+      if(epoch===sourceEpoch) visibleSource=source;
+    });
+    await renderQueue;
   }
 
   $('pdf-prev').addEventListener('click', async () => {
@@ -706,7 +745,7 @@ export function initApp(project) {
 
   const inner = $('viewer-inner');
   inner.addEventListener('pointerdown', (e) => {
-    if (!cropMode()) return;
+    if (!cropMode() || !visibleSource) return;
     const r = $('pdf-canvas').getBoundingClientRect();
     cropStart = { x: e.clientX - r.left, y: e.clientY - r.top };
     const rect = $('crop-rect');
@@ -746,7 +785,8 @@ export function initApp(project) {
     const dataUrl = pdfdoc.cropFromCanvas($('pdf-canvas'), box);
     if (!dataUrl) return toast('المقطع صغير جدًا');
     const id = `clip-${uid('c').split('-')[1]}`;
-    proj.assets[id] = { src: dataUrl, name: 'مقطع' };
+    if(!visibleSource) return;
+    proj.assets[id] = { src: dataUrl, name: 'مقطع', origin: structuredClone(visibleSource) };
     await loadAsset(id);
     renderClips();
     markDirty();
@@ -755,18 +795,23 @@ export function initApp(project) {
 
   $('btn-whole-page').addEventListener('click', async () => {
     const canvas = $('pdf-canvas');
-    if (!canvas.width) return toast('افتح صفحة أولًا');
+    if (!visibleSource || !canvas.width) return toast('افتح صفحة أولًا');
     const dataUrl = canvas.toDataURL('image/jpeg', 0.94);
     const id = `clip-${uid('c').split('-')[1]}`;
-    proj.assets[id] = { src: dataUrl, name: 'صفحة' };
+    proj.assets[id] = { src: dataUrl, name: 'صفحة', origin: structuredClone(visibleSource) };
+    attachSource(page(),visibleSource);
     await loadAsset(id);
     addImageElement(id, { x: MARGIN, y: 168, w: PAGE_W - MARGIN * 2, h: 1200 });
     markDirty();
   });
 
   $('btn-page-text').addEventListener('click', async () => {
-    if (!pdfdoc.doc.pdf) return toast('افتح كتابًا أولًا');
-    const text = await pdfdoc.extractPageText();
+    if (visibleSource?.kind!=='pdf') return toast('افتح كتابًا أولًا');
+    const source=structuredClone(visibleSource);
+    const epoch=sourceEpoch;
+    const text = await pdfdoc.extractPageText(source.pdfPage);
+    if(epoch!==sourceEpoch) return;
+    extractedSource={...source,text:text.trim()};
     $('page-text-panel').hidden = false;
     $('page-text-area').value = text || '';
     if (!text) toast('هذه الصفحة بلا نص قابل للاستخراج (صورة)');
@@ -774,9 +819,11 @@ export function initApp(project) {
 
   $('btn-use-text').addEventListener('click', () => {
     const text = $('page-text-area').value.trim();
-    if (!text) return toast('لا يوجد نص');
+    if (!text || !extractedSource) return toast('لا يوجد نص');
     const node = ADD.quote();
     node.text = text;
+    node.origin=structuredClone(extractedSource);
+    attachSource(page(),node.origin);
     node.z = Math.max(0, ...page().elements.map((e) => e.z ?? 0)) + 1;
     page().elements.push(node);
     editor.select(node.id);
@@ -805,9 +852,10 @@ export function initApp(project) {
       img.alt = 'مقطع';
       const bar = document.createElement('div');
       bar.className = 'clip__bar';
+      if(a.origin?.pdfPage){ const meta=document.createElement('p');meta.className='hint';meta.textContent=a.origin.name+' — PDF '+toArabicDigits(a.origin.pdfPage);card.append(meta); }
       const addBtn = document.createElement('button');
       addBtn.textContent = 'أضف للصفحة';
-      addBtn.addEventListener('click', () => addImageElement(id));
+      addBtn.addEventListener('click', () => { attachSource(page(),a.origin); addImageElement(id); });
       const quoteBtn = document.createElement('button');
       quoteBtn.textContent = 'اقتباس + صورة الأصل';
       quoteBtn.addEventListener('click', () => addQuoteWithSource(id));
@@ -882,7 +930,8 @@ export function initApp(project) {
       lineHeight: 1.7,
       z: 2,
     });
-    quote.origin = { assetId, text: '', pdfPage: p.sourcePdfPage ?? 0 };
+    quote.origin = { ...structuredClone(proj.assets[assetId]?.origin || {}), assetId, text: '' };
+    attachSource(p,quote.origin);
     p.elements.push(img, quote);
     editor.select(quote.id);
     renderAll();

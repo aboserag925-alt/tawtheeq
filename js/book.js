@@ -16,7 +16,8 @@ export function printedPage(project, pdfPage) {
   if (pdfPage === null || pdfPage === undefined || pdfPage === '') return null;
   const n = Number(pdfPage);
   if (!Number.isFinite(n) || n <= 0) return null;
-  return n + offset;
+  const printed = n + offset;
+  return Number.isInteger(printed) && printed > 0 ? printed : null;
 }
 
 export function sourceLine(project, pdfPage) {
