@@ -1,5 +1,5 @@
 // Versioned, complete offline cache. Bump VERSION when changing application assets.
-const VERSION = 'v6-textpdf';
+const VERSION = 'v7-crop';
 const PREFIX = 'tawtheeq:' + self.registration.scope + ':';
 const CACHE = PREFIX + VERSION;
 const FILES = [
