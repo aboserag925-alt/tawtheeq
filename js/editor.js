@@ -1,7 +1,7 @@
 import { PAGE_W, PAGE_H } from './state.js';
 import { renderPage } from './render.js';
 
-export function createEditor({ canvas, sel, stage, getPage, imageFor: imageForOpt, onChange, onSelect }) {
+export function createEditor({ canvas, sel, stage, getPage, imageFor: imageForOpt, onChange, onSelect, onLayout }) {
   const ctx = canvas.getContext('2d');
   const dpr = Math.min(2, globalThis.devicePixelRatio || 1);
   let scale = 0.5;
@@ -15,9 +15,11 @@ export function createEditor({ canvas, sel, stage, getPage, imageFor: imageForOp
   const findEl = (id) => (page() ? page().elements.find((e) => e.id === id) || null : null);
 
   function fitScale() {
-    const availW = Math.max(160, stage.clientWidth - 48);
+    // على الجوال: الصفحة بعرض الشاشة (والمسرح يتمرر رأسيًا) بدل أن تنكمش لتناسب الارتفاع
+    const narrow = (globalThis.innerWidth || 1024) <= 600;
+    const availW = Math.max(160, stage.clientWidth - (narrow ? 24 : 48));
     const availH = Math.max(160, stage.clientHeight - 48);
-    scale = Math.min(availW / PAGE_W, availH / PAGE_H);
+    scale = narrow ? availW / PAGE_W : Math.min(availW / PAGE_W, availH / PAGE_H);
     scale = Math.max(0.1, Math.min(scale * zoomMult, 2.4));
     return scale;
   }
@@ -39,8 +41,10 @@ export function createEditor({ canvas, sel, stage, getPage, imageFor: imageForOp
   function updateSel() {
     const el = selectedId ? findEl(selectedId) : null;
     const b = el ? boxes[el.id] : null;
-    if (!el || !b) { sel.hidden = true; return; }
+    if (!el || !b) { sel.hidden = true; if (onLayout) onLayout(null, null); return; }
     sel.hidden = false;
+    sel.classList.toggle('is-overflow', overflowOf(page(), el, b) > 0);
+    if (onLayout) onLayout(el, b);
     sel.style.left = `${b.x * scale}px`;
     sel.style.top = `${b.y * scale}px`;
     sel.style.width = `${b.w * scale}px`;
@@ -177,6 +181,21 @@ export function createEditor({ canvas, sel, stage, getPage, imageFor: imageForOp
     get selected() { return findEl(selectedId); },
     get selectedId() { return selectedId; },
     get boxes() { return boxes; },
+    overflow: (el) => (boxes[el.id] ? overflowOf(page(), el, boxes[el.id]) : 0),
     get scale() { return scale; },
   };
+}
+
+// كم يتجاوز النص الحد السفلي المتاح: الخط الفاصل للتذييل تحته إن وُجد، وإلا حافة الصفحة.
+export function bottomLimit(page, el) {
+  let limit = PAGE_H;
+  for (const o of page.elements) {
+    if (o.type === 'line' && o.id !== el.id && o.y > el.y && o.y < limit) limit = o.y;
+  }
+  return limit;
+}
+
+export function overflowOf(page, el, box) {
+  if (!page || (el.type !== 'text' && el.type !== 'quote') || el.sourceAuto || el.rot) return 0;
+  return Math.max(0, Math.round(box.y + box.h - bottomLimit(page, el)));
 }
