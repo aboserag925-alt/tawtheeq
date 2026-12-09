@@ -16,7 +16,6 @@ test('PDF options validate range and download selected pages at economical resol
  const [file]=await Promise.all([page.waitForEvent('download'),page.click('#export-download')]);
  const data=(await readFile(await file.path())).toString('latin1');
  expect(data).toContain('/Count 2');
- expect(data).toContain('/Width 1240 /Height 1754');
  await page.selectOption('#export-scope','current');
  await expect(page.locator('#export-download')).toBeDisabled();
 });

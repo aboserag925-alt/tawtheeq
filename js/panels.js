@@ -479,9 +479,10 @@ export function initApp(project) {
 
   $('btn-export-pdf').addEventListener('click', async () => {
     try {
-      const blob = await projectToPdf(proj.pages, imageFor, 2);
+      const blob = await projectToPdf(proj.pages, imageFor, 2, { title: proj.name });
       download(blob, `${safeName()}.pdf`);
-      toast(`تم تصدير PDF (${toArabicDigits(proj.pages.length)} صفحة)`);
+      const kind = blob.textMode === 'text' ? 'نصّي قابل للبحث' : 'صور';
+      toast(`تم تصدير PDF ${kind} (${toArabicDigits(proj.pages.length)} صفحة)`);
     } catch (err) { console.error(err); toastExportError(err); }
   });
 
@@ -540,7 +541,7 @@ export function initApp(project) {
     controls.forEach(id=>$(id).disabled=true);
     $('export-status').textContent='جارٍ تجهيز الملف…';
     try {
-      const blob=await projectToPdf(pages,imageFor,scale);
+      const blob=await projectToPdf(pages,imageFor,scale,{title:proj.name});
       prepared={blob,filename,title:proj.name};
       $('export-download').disabled=false;
       $('export-share').disabled=false;
