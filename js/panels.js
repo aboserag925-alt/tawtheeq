@@ -233,6 +233,9 @@ export function initApp(project) {
     });
     $('project-name').value = proj.name || '';
     $('source-page-number').value = page()?.sourcePdfPage ?? '';
+    const locked = sourcePagesOf(page()).size > 0;
+    $('source-page-number').readOnly = locked;
+    $('source-lock-hint').hidden = !locked;
     const printed = printedPage(proj,page()?.sourcePdfPage);
     $('source-printed-number').textContent = printed === null ? 'رقم الصفحة المطبوع غير محدد' : 'الصفحة المطبوعة: '+toArabicDigits(printed);
   }
@@ -639,7 +642,19 @@ export function initApp(project) {
     } catch { d.resolve(false); }
   });
 
+  function sourcePagesOf(target) {
+    const found=new Set();
+    for (const element of target?.elements || []) {
+      const origins=[element.origin,proj.assets[element.asset]?.origin,proj.assets[element.origin?.assetId]?.origin];
+      for(const origin of origins) if(Number.isInteger(origin?.pdfPage) && origin.pdfPage>0) found.add(origin.pdfPage);
+    }
+    return found;
+  }
   $('source-page-number').addEventListener('change',()=>{
+    if(sourcePagesOf(page()).size) {
+      $('source-page-number').value=page().sourcePdfPage??'';
+      return toast('رقم المصدر مرتبط بالمقتطف الأصلي');
+    }
     const raw=$('source-page-number').value;
     const n=Number(raw);
     page().sourcePdfPage=raw && Number.isInteger(n) && n>0 ? n : null;
@@ -658,7 +673,8 @@ export function initApp(project) {
       toast('هذا PDF من كتاب مختلف — أنشئ مشروعًا جديدًا له');
       return false;
     }
-    if(target.sourcePdfPage && target.sourcePdfPage!==origin.pdfPage) {
+    const existing=sourcePagesOf(target);
+    if((target.sourcePdfPage && target.sourcePdfPage!==origin.pdfPage) || [...existing].some(n=>n!==origin.pdfPage)) {
       toast('المقتطف من صفحة أخرى — أضف صفحة توثيق جديدة');
       return false;
     }
@@ -871,6 +887,8 @@ export function initApp(project) {
       const delBtn = document.createElement('button');
       delBtn.textContent = 'حذف';
       delBtn.addEventListener('click', () => {
+        const referenced=proj.pages.some(p=>p.elements.some(e=>e.asset===id || e.origin?.assetId===id));
+        if(referenced) return toast('المقتطف مستخدم في صفحة توثيق — احذف عناصره أولًا');
         delete proj.assets[id];
         imgCache.delete(id);
         renderClips();
