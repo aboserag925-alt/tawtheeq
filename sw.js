@@ -1,5 +1,5 @@
 // Versioned, complete offline cache. Bump VERSION when changing application assets.
-const VERSION = 'v4-offline';
+const VERSION = 'v5-offline';
 const PREFIX = 'tawtheeq:' + self.registration.scope + ':';
 const CACHE = PREFIX + VERSION;
 const FILES = [
