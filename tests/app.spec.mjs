@@ -125,6 +125,29 @@ test.describe('توثيق — النسخة الأولى', () => {
     expect(text).toContain('أدب');
   });
 
+  test('صفحة PDF العربية تُرسم بحروف متصلة داخل الواجهة RTL', async ({ page }) => {
+    await boot(page);
+    await page.click('.tab[data-tab="source"]');
+    await page.setInputFiles('#input-pdf', fixture('sample-book.pdf'));
+    await expect(page.locator('#text-layer span').first()).toBeVisible({ timeout: 20_000 });
+    // pdf.js draws glyph by glyph; an inherited RTL canvas direction shifts every Arabic glyph.
+    expect(await page.evaluate(() => getComputedStyle(document.getElementById('pdf-canvas')).direction)).toBe('ltr');
+    // Same page drawn on a detached canvas (always LTR) must match the on-screen render.
+    const diff = await page.evaluate(async () => {
+      const pdfdoc = await import('/js/pdfdoc.js');
+      const shown = document.getElementById('pdf-canvas');
+      const ref = document.createElement('canvas');
+      await pdfdoc.renderPdfPage({ canvas: ref });
+      const a = shown.getContext('2d').getImageData(0, 0, shown.width, shown.height).data;
+      const b = ref.getContext('2d').getImageData(0, 0, ref.width, ref.height).data;
+      if (a.length !== b.length) return 1;
+      let bad = 0;
+      for (let i = 0; i < a.length; i += 4) if (Math.abs(a[i] - b[i]) > 48) bad++;
+      return bad / (a.length / 4);
+    });
+    expect(diff).toBeLessThan(0.002);
+  });
+
   test('قص مقطع من الصفحة يحفظه في المقتطفات', async ({ page }) => {
     await boot(page);
     await page.click('.tab[data-tab="source"]');
