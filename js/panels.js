@@ -1,4 +1,4 @@
-import { PAGE_W, PAGE_H, el, uid, createPage, toArabicDigits, saveProject, saveAll, allProjects, importProjects } from './state.js';
+import { PAGE_W, PAGE_H, el, uid, createPage, toArabicDigits, saveProject, saveAll, allProjects, importProjects, validateProject } from './state.js';
 import { sourceLine, bookOf } from './book.js';
 import { createEditor } from './editor.js';
 import { pageToPng, projectToPdf, download, shareBlob, canvasToBlob } from './export.js';
@@ -411,20 +411,24 @@ export function initApp(project) {
     e.target.value = '';
     if (!file) return;
     try {
-      const data = JSON.parse(await file.text());
-      if (!data.pages || !Array.isArray(data.pages)) throw new Error('bad');
-      setProject(data);
+      const data = validateProject(JSON.parse(await file.text()));
+      clearTimeout(saveTimer);
+      if (!await saveAll(proj) || !await saveAll(data)) throw new Error('save-failed');
+      await setProject(data);
       toast('تم فتح المشروع');
     } catch (err) { toast('ملف مشروع غير صالح'); }
   });
 
-  function setProject(next) {
-    proj.name = next.name || 'مشروع بلا اسم';
-    proj.assets = next.assets || {};
-    proj.pages = next.pages;
-    proj.active = Math.min(next.active || 0, proj.pages.length - 1);
+  async function setProject(next) {
+    editor.select(null);
+    Object.keys(proj).forEach(k => delete proj[k]);
+    Object.assign(proj, next);
     imgCache.clear();
-    loadAssets().then(() => { editor.select(null); renderAll(); refreshInspector(); });
+    await loadAssets();
+    fillBookForm();
+    renderAll();
+    refreshInspector();
+    $('saved-tag').textContent = 'محفوظ';
   }
 
   // ---------------- source: PDF & images ----------------
@@ -698,18 +702,12 @@ export function initApp(project) {
     if (!file) return;
     try {
       const payload = JSON.parse(await file.text());
+      clearTimeout(saveTimer);
+      if (!await saveAll(proj)) throw new Error('save-failed');
       const { saved, first } = await importProjects(payload);
       if (!saved) return toast('الملف لا يحتوي مشاريع');
       toast(`تم استيراد ${toArabicDigits(saved)} مشروع`);
-      if (first && first.id !== proj.id) {
-        Object.keys(proj).forEach((k) => delete proj[k]);
-        Object.assign(proj, first);
-        await loadAssets();
-        renderAll();
-        fillBookForm();
-        refreshInspector();
-      }
-      markDirty();
+      if (first) await setProject(first);
     } catch (err) {
       console.error(err);
       toast('تعذّر قراءة ملف النسخة الاحتياطية');
