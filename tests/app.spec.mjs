@@ -109,6 +109,106 @@ test.describe('توثيق — النسخة الأولى', () => {
     expect(text).toContain('/Count 3');
   });
 
+  test('PDF نصّي: الخطوط مضمّنة والنص قابل للبحث والنسخ', async ({ page }) => {
+    await boot(page);
+    const [download] = await Promise.all([page.waitForEvent('download'), page.click('#btn-export-pdf')]);
+    const file = await download.path();
+    const buf = fs.readFileSync(file);
+    const raw = buf.toString('latin1');
+    // خطوط حقيقية مضمّنة (مقلّصة للحروف المستخدمة) مع جدول ToUnicode، مش صورة صفحة
+    expect(raw).toContain('/FontFile2');
+    expect(raw).toContain('/ToUnicode');
+    expect(raw).toMatch(/\/BaseFont \/[A-Z]{6}\+Amiri-Regular/);
+    expect(raw).toMatch(/\/BaseFont \/[A-Z]{6}\+Amiri-Bold/); // شريط العنوان
+    expect(raw).not.toContain('/DCTDecode'); // الصفحة التجريبية بدون صور فوتوغرافية
+    expect(buf.length).toBeLessThan(150_000); // تقليص الخطوط شغّال (أميري كامل وحده ٤٣٠ ك.ب)
+
+    // pdf.js (محرّك فايرفوكس) يقرأ النص العربي بترتيب القراءة، بالحركات
+    const pdfText = await page.evaluate(async (b64) => {
+      const pdfjs = await import('/vendor/pdfjs/pdf.min.mjs');
+      pdfjs.GlobalWorkerOptions.workerSrc = '/vendor/pdfjs/pdf.worker.min.mjs';
+      const data = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+      const pdf = await pdfjs.getDocument({ data }).promise;
+      const tc = await (await pdf.getPage(1)).getTextContent();
+      return tc.items.map((i) => i.str).join('\n');
+    }, buf.toString('base64'));
+    expect(pdfText).toContain('الحمد لله رب العالمين، والصلاة والسلام على أشرف المرسلين.');
+    expect(pdfText).toContain('عنوان الصفحة — يُكتب هنا');
+    expect(pdfText).toContain('صفحتك الموثّقة: شريط أسود للعنوان');
+    expect(pdfText).toContain('PDF واحدًا أو صورًا عالية الدقة.');
+
+    // ونفس الملف لو اتفتح في تبويب «الكتاب» بالتطبيق، استخراج النص يرجّعه سليم
+    await page.click('.tab[data-tab="source"]');
+    await page.setInputFiles('#input-pdf', file);
+    await expect(page.locator('#pdf-pageinfo')).toContainText('صفحة ١');
+    await page.click('#btn-page-text');
+    await expect.poll(async () => (await page.inputValue('#page-text-area')).length, { timeout: 20_000 }).toBeGreaterThan(60);
+    const text = await page.inputValue('#page-text-area');
+    expect(text).toContain('الحمد لله رب العالمين');
+    expect(text).toContain('اسم الكتاب');
+  });
+
+  test('PDF نصّي مطابق بصريًا لتصدير الصورة (اتجاه، تشكيل، أرقام، دوران، شفافية)', async ({ page }) => {
+    await boot(page);
+    const res = await page.evaluate(async () => {
+      const { projectToPdf } = await import('/js/export.js');
+      const { renderToCanvas } = await import('/js/render.js');
+      const pdfjs = await import('/vendor/pdfjs/pdf.min.mjs');
+      pdfjs.GlobalWorkerOptions.workerSrc = '/vendor/pdfjs/pdf.worker.min.mjs';
+      const logo = document.createElement('canvas');
+      logo.width = 300;
+      logo.height = 150;
+      const lc = logo.getContext('2d');
+      lc.fillStyle = 'rgba(200,30,30,0.8)';
+      lc.beginPath();
+      lc.arc(150, 75, 70, 0, 7);
+      lc.fill();
+      const imageFor = (a) => (a === 'logo' ? logo : null);
+      const pg = { bg: '#FBF4E4', elements: [
+        { id: 'b', type: 'bar', x: 0, y: 0, w: 1240, h: 110, text: 'بابُ الطهارةِ — Chapter 3', size: 44, font: 'Cairo', bold: true, fill: '#1d3b2a', color: '#ffffff', align: 'center', padding: 22, z: 10 },
+        { id: 't1', type: 'text', x: 64, y: 160, w: 1112, text: 'قال ابنُ تيميةَ (ت ٧٢٨هـ) في «مجموع الفتاوى» ج٢٠ ص١٢٣: هذا نصٌّ مشكولٌ للاختبار، فيه أرقام 2024 و3.5% وكلمة English داخل السطر.', size: 36, font: 'Amiri', align: 'justify', lineHeight: 1.85, color: '#111111', padding: 6, z: 2 },
+        { id: 't2', type: 'quote', x: 64, y: 480, w: 1112, text: 'اقتباس بخط القاهرة العريض مع تظليل، وشفافية ٧٠٪.', size: 34, font: 'Cairo', bold: true, highlight: true, highlightColor: '#F5A57C', align: 'center', lineHeight: 1.7, padding: 18, opacity: 0.7, color: '#222222', z: 2 },
+        { id: 't3', type: 'text', x: 300, y: 700, w: 640, text: 'نص مائل بزاوية', size: 40, font: 'Amiri', align: 'center', rot: -12, color: '#8a1c1c', padding: 6, z: 3 },
+        { id: 't4', type: 'text', x: 64, y: 860, w: 1112, text: 'نص بخط النظام ما ينفعش يتضمّن', size: 34, font: 'serif', align: 'right', padding: 6, z: 2, color: '#000000' },
+        { id: 't5', type: 'text', x: 64, y: 960, w: 1112, text: 'نص معدّل يدويًا بعد القص', size: 34, font: 'Amiri', align: 'right', padding: 6, z: 2, origin: { text: 'نص أصلي' } },
+        { id: 'i2', type: 'image', x: 500, y: 1150, w: 300, h: 150, asset: 'logo', z: 3, rot: 20 },
+        { id: 'i3', type: 'image', x: 900, y: 1150, w: 200, h: 200, asset: 'stamp', z: 3 },
+        { id: 'l1', type: 'line', x: 64, y: 1450, w: 1112, h: 3, color: '#d9c48a', z: 1 },
+      ] };
+      const blob = await projectToPdf([pg], imageFor, 2, { mode: 'text' });
+      const data = new Uint8Array(await blob.arrayBuffer());
+      const pdf = await pdfjs.getDocument({ data }).promise;
+      const p1 = await pdf.getPage(1);
+      const vp = p1.getViewport({ scale: 1240 / p1.getViewport({ scale: 1 }).width });
+      const c = document.createElement('canvas');
+      c.width = 1240;
+      c.height = 1754;
+      await p1.render({ canvasContext: c.getContext('2d'), viewport: vp }).promise;
+      const ref = renderToCanvas(pg, { imageFor }, 1);
+      const a = c.getContext('2d').getImageData(0, 0, 1240, 1754).data;
+      const b = ref.getContext('2d').getImageData(0, 0, 1240, 1754).data;
+      let bad = 0;
+      let ink = 0;
+      for (let i = 0; i < a.length; i += 4) {
+        const g1 = a[i] * 0.299 + a[i + 1] * 0.587 + a[i + 2] * 0.114;
+        const g2 = b[i] * 0.299 + b[i + 1] * 0.587 + b[i + 2] * 0.114;
+        if (g2 < 128) ink++;
+        if (Math.abs(g1 - g2) > 64) bad++;
+      }
+      const tc = await p1.getTextContent();
+      return { bad, ink, text: tc.items.map((i) => i.str).join('\n') };
+    });
+    // كل حبر النص في مكانه: الفرق أقل من ٥٪ من حبر الصفحة (حواف التنعيم فقط؛ حاليًا ≈٢٪).
+    // لو سطر اتزاح بضع بكسلات الفرق بيقفز لأكتر من ٣٠٪.
+    expect(res.ink).toBeGreaterThan(5000);
+    expect(res.bad / res.ink).toBeLessThan(0.05);
+    expect(res.text).toContain('مجموع الفتاوى');
+    expect(res.text).toContain('2024');
+    expect(res.text).toContain('English');
+    expect(res.text).toContain('نص مائل بزاوية');
+    expect(res.text).toContain('نص بخط النظام ما ينفعش يتضمّن'); // خط النظام: صورة + نص مخفي للبحث
+  });
+
   test('فتح PDF وعرض الصفحات واستخراج النص', async ({ page }) => {
     await boot(page);
     await page.click('.tab[data-tab="source"]');
@@ -403,6 +503,10 @@ test.describe('توثيق — النسخة الأولى', () => {
       const { w, h } = pngSize(file);
       expect(w).toBe(2480);
       expect(h).toBe(3508);
+      // PDF النصّي أوفلاين: الخطوط وHarfBuzz متخزّنين في الكاش
+      const [pdfDl] = await Promise.all([page.waitForEvent('download'), page.click('#btn-export-pdf')]);
+      const pdfRaw = fs.readFileSync(await pdfDl.path()).toString('latin1');
+      expect(pdfRaw).toContain('/FontFile2');
       await expect(page.locator('#canvas')).toBeVisible();
     } finally {
       await context.setOffline(false);

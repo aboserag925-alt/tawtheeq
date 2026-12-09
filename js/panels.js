@@ -373,9 +373,10 @@ export function initApp(project) {
 
   $('btn-export-pdf').addEventListener('click', async () => {
     try {
-      const blob = await projectToPdf(proj.pages, imageFor, 2);
+      const blob = await projectToPdf(proj.pages, imageFor, 2, { title: proj.name });
       download(blob, `${safeName()}.pdf`);
-      toast(`تم تصدير PDF (${toArabicDigits(proj.pages.length)} صفحة)`);
+      const kind = blob.textMode === 'text' ? 'نصّي قابل للبحث' : 'صور';
+      toast(`تم تصدير PDF ${kind} (${toArabicDigits(proj.pages.length)} صفحة)`);
     } catch (err) { console.error(err); toastExportError(err); }
   });
 
@@ -390,7 +391,7 @@ export function initApp(project) {
 
   $('btn-share').addEventListener('click', async () => {
     try {
-      const blob = await projectToPdf(proj.pages, imageFor, 2);
+      const blob = await projectToPdf(proj.pages, imageFor, 2, { title: proj.name });
       const ok = await shareBlob(blob, `${safeName()}.pdf`, proj.name).catch(() => false);
       if (!ok) { download(blob, `${safeName()}.pdf`); toast('المشاركة غير متاحة هنا — تم تنزيل الملف'); }
     } catch (err) { console.error(err); toast('تعذّرت المشاركة'); }

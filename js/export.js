@@ -32,15 +32,36 @@ export async function pageToPng(page, imageFor, scale = 2) {
   return { blob: await canvasToBlob(canvas, 'image/png'), canvas };
 }
 
-export async function projectToPdf(pages, imageFor, scale = 2) {
+// PDF نصّي (قابل للبحث والنسخ) هو الافتراضي؛ لو فشل لأي سبب (متصفح قديم بدون
+// WebAssembly، ملف خط ناقص) يرجع لتصدير الصور القديم بدل ما التصدير يقف.
+// النتيجة فيها .textMode = 'text' أو 'image'.
+export async function projectToPdf(pages, imageFor, scale = 2, opts = {}) {
   await ensureFonts();
   guardFonts(pages);
+  if (opts.mode !== 'image') {
+    try {
+      const { buildTextPdf } = await import('./textpdf.js');
+      const bytes = await buildTextPdf(pages, { imageFor, title: opts.title });
+      const blob = new Blob([bytes], { type: 'application/pdf' });
+      blob.textMode = 'text';
+      return blob;
+    } catch (err) {
+      if (opts.mode === 'text') throw err;
+      console.warn('[tawtheeq] text PDF failed, falling back to image PDF', err);
+    }
+  }
+  return imagePdf(pages, imageFor, scale);
+}
+
+function imagePdf(pages, imageFor, scale) {
   const items = pages.map((page) => {
     const canvas = renderToCanvas(page, { imageFor }, scale);
     const jpeg = dataUrlToBytes(canvas.toDataURL('image/jpeg', 0.92));
     return { jpeg, w: canvas.width, h: canvas.height };
   });
-  return new Blob([buildPdf(items)], { type: 'application/pdf' });
+  const blob = new Blob([buildPdf(items)], { type: 'application/pdf' });
+  blob.textMode = 'image';
+  return blob;
 }
 
 export function download(blob, filename) {
