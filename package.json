@@ -9,7 +9,8 @@
     "test": "npm run build && playwright test",
     "assets": "node scripts/build-assets.mjs",
     "build": "tsc --noEmit && vite build && tailwindcss -i frontend/tailwind.css -o dist/ui/shell.css --minify && node scripts/build-pwa.mjs",
-    "preview": "python3 -m http.server 8123 --directory dist"
+    "preview": "python3 -m http.server 8123 --directory dist",
+    "package:preview": "npm run build && node scripts/package-preview.mjs"
   },
   "devDependencies": {
     "@playwright/test": "1.56.0",
