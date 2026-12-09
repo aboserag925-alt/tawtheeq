@@ -53,6 +53,19 @@ export function initApp(project) {
   });
 
   let toastTimer = null;
+  // تأكيد داخل التطبيق (بدل confirm الذي يوقف الصفحة)
+  function confirmAction(message, okLabel = 'تأكيد') {
+    const dlg = $('confirm-dialog');
+    $('confirm-msg').textContent = message;
+    $('confirm-ok').textContent = okLabel;
+    dlg.returnValue = '';
+    dlg.showModal();
+    $('confirm-cancel').focus();
+    return new Promise((resolve) => {
+      dlg.addEventListener('close', () => resolve(dlg.returnValue === 'ok'), { once: true });
+    });
+  }
+
   function toast(msg) {
     const t = $('toast');
     t.textContent = msg;
@@ -352,8 +365,10 @@ export function initApp(project) {
     gotoPage(proj.active + 1);
     markDirty();
   });
-  $('btn-del-page').addEventListener('click', () => {
+  $('btn-del-page').addEventListener('click', async () => {
     if (proj.pages.length <= 1) return toast('لا يمكن حذف الصفحة الأخيرة');
+    const n = toArabicDigits(proj.active + 1);
+    if (!await confirmAction(`حذف الصفحة ${n} بكل ما فيها؟ لا يمكن التراجع عن الحذف.`, 'احذف الصفحة')) return;
     proj.pages.splice(proj.active, 1);
     gotoPage(Math.max(0, proj.active - 1));
     markDirty();
@@ -432,12 +447,23 @@ export function initApp(project) {
   }
 
   // ---------------- source: PDF & images ----------------
+  let sourceKind = null; // 'pdf' | 'image'
+  const sourceOpen = () => !$('viewer-inner').hidden && $('pdf-canvas').width > 0;
+  // PDF: نعيد رسم المنطقة بدقة عالية. صورة الصفحة معروضة بدقتها الأصلية أصلًا.
+  async function cropSource(box) {
+    const canvas = $('pdf-canvas');
+    if (sourceKind === 'pdf') {
+      try { return await pdfdoc.cropFromPdf(canvas, box); } catch (err) { console.error(err); }
+    }
+    return pdfdoc.cropFromCanvas(canvas, box);
+  }
   $('input-pdf').addEventListener('change', async (e) => {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
     try {
       await pdfdoc.openPdf(file);
+      sourceKind = 'pdf';
       $('viewer-hint').hidden = true;
       $('viewer-inner').hidden = false;
       await renderSource();
@@ -461,6 +487,7 @@ export function initApp(project) {
       canvas.style.width = `${img.naturalWidth}px`;
       canvas.style.height = `${img.naturalHeight}px`;
       canvas.getContext('2d').drawImage(img, 0, 0);
+      sourceKind = 'image';
       $('text-layer').innerHTML = '';
       $('viewer-hint').hidden = true;
       $('viewer-inner').hidden = false;
@@ -494,7 +521,10 @@ export function initApp(project) {
   const cropMode = () => $('btn-crop-mode').classList.contains('is-on');
   $('btn-crop-mode').addEventListener('click', () => {
     const on = !cropMode();
+    if (on && !sourceOpen()) return toast('افتح كتابًا أو صورة صفحة أولًا');
     $('btn-crop-mode').classList.toggle('is-on', on);
+    // is-cropping يوقف تمرير الصفحة باللمس حتى يصل السحب للقص على الجوال
+    $('viewer-inner').classList.toggle('is-cropping', on);
     $('viewer-inner').style.cursor = on ? 'crosshair' : '';
     toast(on ? 'اسحب على الصفحة لقص مقطع' : 'أُلغي وضع القص');
   });
@@ -524,6 +554,10 @@ export function initApp(project) {
     rect.style.width = `${Math.abs(x - cropStart.x)}px`;
     rect.style.height = `${Math.abs(y - cropStart.y)}px`;
   });
+  inner.addEventListener('pointercancel', () => {
+    cropStart = null;
+    $('crop-rect').hidden = true;
+  });
   inner.addEventListener('pointerup', async (e) => {
     if (!cropStart) return;
     const r = $('pdf-canvas').getBoundingClientRect();
@@ -538,7 +572,7 @@ export function initApp(project) {
     cropStart = null;
     $('crop-rect').hidden = true;
     if (box.w < 20 || box.h < 20) return;
-    const dataUrl = pdfdoc.cropFromCanvas($('pdf-canvas'), box);
+    const dataUrl = await cropSource(box);
     if (!dataUrl) return toast('المقطع صغير جدًا');
     const id = `clip-${uid('c').split('-')[1]}`;
     proj.assets[id] = { src: dataUrl, name: 'مقطع' };
@@ -550,13 +584,19 @@ export function initApp(project) {
 
   $('btn-whole-page').addEventListener('click', async () => {
     const canvas = $('pdf-canvas');
-    if (!canvas.width) return toast('افتح صفحة أولًا');
-    const dataUrl = canvas.toDataURL('image/jpeg', 0.94);
+    if (!sourceOpen()) return toast('افتح صفحة أولًا');
+    const dataUrl = await cropSource({
+      x: 0, y: 0,
+      w: parseFloat(canvas.style.width) || canvas.width,
+      h: parseFloat(canvas.style.height) || canvas.height,
+    });
+    if (!dataUrl) return toast('تعذّر نسخ الصفحة');
     const id = `clip-${uid('c').split('-')[1]}`;
     proj.assets[id] = { src: dataUrl, name: 'صفحة' };
     await loadAsset(id);
     addImageElement(id, { x: MARGIN, y: 168, w: PAGE_W - MARGIN * 2, h: 1200 });
     markDirty();
+    toast('أُضيفت الصفحة كصورة في المحرّر');
   });
 
   $('btn-page-text').addEventListener('click', async () => {
@@ -847,10 +887,12 @@ export function initApp(project) {
 
   // ---------------- shortcuts ----------------
   document.addEventListener('keydown', (e) => {
-    const tag = (e.target.tagName || '').toLowerCase();
-    if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
+    // الاختصارات تعمل فقط والتركيز على الصفحة، لا على زر أو حقل أو نافذة
+    if (e.target.closest?.('input, textarea, select, button, a, label, summary, dialog, [contenteditable]')) return;
+    if (!$('panel-editor').classList.contains('is-active')) return;
     const sel = editor.selected;
     if (!sel) return;
+    if (e.key === 'Escape') { editor.select(null); refreshInspector(); return; }
     const step = e.shiftKey ? 12 : 2;
     if (e.key === 'Delete' || e.key === 'Backspace') {
       page().elements = page().elements.filter((x) => x.id !== sel.id);
