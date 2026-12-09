@@ -190,6 +190,10 @@ test.describe('توثيق — النسخة الأولى', () => {
       let bad = 0;
       let ink = 0;
       for (let i = 0; i < a.length; i += 4) {
+        // عنصر خط النظام (t4) بيترسم صورة بخط الجهاز، وده بيختلف من جهاز لجهاز
+        // (على CI ممكن ميبقاش فيه خط عربي أصلًا): بنستثنيه من المقارنة ونتحقق من نصه بس.
+        const row = Math.floor(i / 4 / 1240);
+        if (row >= 850 && row < 935) continue;
         const g1 = a[i] * 0.299 + a[i + 1] * 0.587 + a[i + 2] * 0.114;
         const g2 = b[i] * 0.299 + b[i + 1] * 0.587 + b[i + 2] * 0.114;
         if (g2 < 128) ink++;
@@ -198,10 +202,10 @@ test.describe('توثيق — النسخة الأولى', () => {
       const tc = await p1.getTextContent();
       return { bad, ink, text: tc.items.map((i) => i.str).join('\n') };
     });
-    // كل حبر النص في مكانه: الفرق أقل من ٥٪ من حبر الصفحة (حواف التنعيم فقط؛ حاليًا ≈٢٪).
+    // كل حبر النص في مكانه: الفرق أقل من ٥٪ من حبر الصفحة (حواف التنعيم فقط؛ حاليًا ≈١٪).
     // لو سطر اتزاح بضع بكسلات الفرق بيقفز لأكتر من ٣٠٪.
     expect(res.ink).toBeGreaterThan(5000);
-    expect(res.bad / res.ink).toBeLessThan(0.05);
+    expect(res.bad / res.ink, 'نسبة الحبر المختلف').toBeLessThan(0.05);
     expect(res.text).toContain('مجموع الفتاوى');
     expect(res.text).toContain('2024');
     expect(res.text).toContain('English');
