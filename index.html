@@ -272,6 +272,7 @@
       <div class="scanbar">
         <button class="btn btn--primary" id="btn-cam-start">تشغيل الكاميرا</button>
         <button class="btn" id="btn-cam-shot" disabled>التقاط</button>
+        <button class="btn btn--ghost" id="btn-cam-stop" disabled>إيقاف الكاميرا</button>
         <label class="btn btn--ghost">اختيار صورة<input type="file" id="input-scan-image" accept="image/*" hidden /></label>
         <span class="hint" id="scan-hint">الكاميرا تحتاج https أو localhost. على الكمبيوتر استخدم «اختيار صورة».</span>
       </div>
@@ -280,6 +281,8 @@
       <h3>قص وتصحيح</h3>
       <p class="hint">اسحب النقاط الأربع إلى أركان الصفحة، ثم اضغط «تصحيح المنظور».</p>
       <button class="btn btn--primary" id="btn-scan-apply" disabled>تصحيح المنظور</button>
+      <button class="btn btn--ghost" id="btn-scan-reset-corners" disabled>إعادة ضبط الأركان</button>
+      <button class="btn btn--ghost" id="btn-scan-recrop" disabled>تعديل القص مجددًا</button>
       <div class="enh">
         <label class="switch"><input type="checkbox" id="enh-gray" /><span>تدرّج رمادي</span></label>
         <label class="field"><span>التباين <b id="enh-contrast-val">1.00</b></span><input type="range" id="enh-contrast" min="0.5" max="2.2" step="0.05" value="1" /></label>

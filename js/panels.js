@@ -928,49 +928,83 @@ export function initApp(project) {
   const scanner = createScanner();
   scanner.attachPointers($('scan-crop'));
 
+  let cameraRequest=0;
+  function stopCameraUI() {
+    cameraRequest++;
+    scanner.stopCamera($('scan-video'));
+    $('scan-video').style.display='none';
+    $('btn-cam-start').disabled=false;
+    $('btn-cam-shot').disabled=true;
+    $('btn-cam-stop').disabled=true;
+    $('scan-hint').textContent='الكاميرا متوقفة — يمكنك اختيار صورة من الجهاز';
+  }
   $('btn-cam-start').addEventListener('click', async () => {
+    const request=++cameraRequest;
+    $('btn-cam-start').disabled=true;
+    $('btn-cam-stop').disabled=false;
+    $('scan-hint').textContent='جارٍ طلب إذن الكاميرا…';
     try {
-      await scanner.startCamera($('scan-video'));
-      $('btn-cam-shot').disabled = false;
-      $('scan-video').style.display = 'block';
-      $('scancanvaswrap').hidden = true;
-      toast('الكاميرا شغالة');
-    } catch (err) {
-      console.error(err);
-      toast('تعذّر تشغيل الكاميرا — استخدم «اختيار صورة»');
+      const ok=await scanner.startCamera($('scan-video'));
+      if(request!==cameraRequest) return;
+      if(!ok) { stopCameraUI(); return; }
+      $('btn-cam-shot').disabled=false;
+      $('scan-video').style.display='block';
+      $('scancanvaswrap').hidden=true;
+      $('scan-hint').textContent='الكاميرا تعمل — وجّهها نحو الصفحة';
+    } catch(err) {
+      if(request!==cameraRequest) return;
+      stopCameraUI();
+      toast('تعذّر تشغيل الكاميرا — تحقّق من الإذن أو اختر صورة');
     }
   });
+  $('btn-cam-stop').addEventListener('click',stopCameraUI);
+  document.querySelectorAll('.tab:not([data-tab="scanner"])').forEach(tab=>tab.addEventListener('click',stopCameraUI));
+  document.addEventListener('visibilitychange',()=>{if(document.hidden) stopCameraUI();});
+  window.addEventListener('pagehide',stopCameraUI);
 
-  $('btn-cam-shot').addEventListener('click', () => {
-    const canvas = scanner.capture($('scan-video'));
-    scanner.loadFromSource(canvas);
-    showScanCanvas();
+  $('btn-cam-shot').addEventListener('click',()=>{
+    try {
+      scanner.loadFromSource(scanner.capture($('scan-video')));
+      showScanCanvas();
+    } catch { toast('الصورة غير جاهزة بعد'); }
   });
-
-  $('input-scan-image').addEventListener('change', async (e) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file) return;
-    await scanner.loadFile(file, $('scan-crop'));
-    showScanCanvas();
+  $('input-scan-image').addEventListener('change',async(e)=>{
+    const file=e.target.files?.[0];
+    e.target.value='';
+    if(!file) return;
+    stopCameraUI();
+    try {
+      await scanner.loadFile(file,$('scan-crop'));
+      showScanCanvas();
+    } catch { toast('تعذّر قراءة الصورة'); }
   });
 
   function showScanCanvas() {
-    $('scancanvaswrap').hidden = false;
-    $('scan-video').style.display = 'none';
-    scanner.stopCamera($('scan-video'));
-    $('btn-cam-shot').disabled = true;
-    $('btn-scan-apply').disabled = false;
-    scanMode = 'crop';
-    scanBase = null;
+    stopCameraUI();
+    $('scancanvaswrap').hidden=false;
+    $('btn-scan-apply').disabled=false;
+    $('btn-scan-recrop').disabled=true;
+    $('btn-scan-reset-corners').disabled=false;
+    scanMode='crop';
+    scanBase=null;
+    $('scan-crop').dataset.mode='crop';
     scanner.draw($('scan-crop'));
   }
+  $('btn-scan-recrop').addEventListener('click',showScanCanvas);
+  $('btn-scan-reset-corners').addEventListener('click',()=>{
+    scanner.resetCorners();
+    scanner.draw($('scan-crop'));
+  });
 
   $('btn-scan-apply').addEventListener('click', () => {
     const out = scanner.perspective();
-    if (!out) return toast('حدّد الأركان الأربعة أولًا');
+    if (!out) return toast('رتّب الأركان الأربعة دون تقاطع');
     scanBase = out;
     scanMode = 'result';
+    $('scan-crop').dataset.mode='result';
+    $('btn-scan-recrop').disabled=false;
+    $('btn-scan-reset-corners').disabled=true;
+    $('btn-scan-apply').disabled=true;
     applyEnhance();
     toast('تم تصحيح المنظور');
   });
