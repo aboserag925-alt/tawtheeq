@@ -338,6 +338,14 @@
   <form method="dialog"><button class="btn">إغلاق</button></form>
 </dialog>
 
+<dialog id="confirm-dialog" class="about confirm">
+  <p id="confirm-msg"></p>
+  <form method="dialog" class="confirm__actions">
+    <button class="btn btn--danger" value="ok" id="confirm-ok">تأكيد</button>
+    <button class="btn" value="cancel" id="confirm-cancel">إلغاء</button>
+  </form>
+</dialog>
+
 <div class="toast" id="toast" hidden></div>
 <script type="module" src="js/main.js"></script>
 </body>

@@ -119,3 +119,37 @@ export function cropFromCanvas(sourceCanvas, rect) {
   out.getContext('2d').drawImage(sourceCanvas, sx, sy, sw, sh, 0, 0, sw, sh);
   return out.toDataURL('image/jpeg', 0.94);
 }
+
+// قص بدقة عالية: يعيد رسم المنطقة من الـPDF نفسه بدل نسخ بكسلات الشاشة،
+// حتى لا يخرج المقطع مغبّشًا في التصدير (عرض الصفحة المصدَّرة 2480 بكسل).
+export const CROP_DPI = 300;
+const CROP_MAX_SIDE = 4000;
+
+export async function cropFromPdf(displayCanvas, rect, dpi = CROP_DPI) {
+  if (!doc.pdf) return null;
+  const page = await doc.pdf.getPage(doc.page);
+  const base = page.getViewport({ scale: 1 });
+  const cssW = parseFloat(displayCanvas.style.width) || displayCanvas.width;
+  const cssPerPt = cssW / base.width;
+  let scale = dpi / 72;
+  let k = scale / cssPerPt;
+  const longest = Math.max(rect.w, rect.h) * k;
+  if (longest > CROP_MAX_SIDE) { scale *= CROP_MAX_SIDE / longest; k = scale / cssPerPt; }
+  const x = Math.max(0, rect.x);
+  const y = Math.max(0, rect.y);
+  const w = Math.min(rect.w, cssW - x);
+  const cssH = parseFloat(displayCanvas.style.height) || displayCanvas.height;
+  const h = Math.min(rect.h, cssH - y);
+  const outW = Math.round(w * k);
+  const outH = Math.round(h * k);
+  if (outW < 8 || outH < 8) return null;
+  const out = document.createElement('canvas');
+  out.width = outW;
+  out.height = outH;
+  const ctx = out.getContext('2d');
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(0, 0, outW, outH);
+  const viewport = page.getViewport({ scale, offsetX: -x * k, offsetY: -y * k });
+  await page.render({ canvasContext: ctx, viewport }).promise;
+  return out.toDataURL('image/jpeg', 0.92);
+}
