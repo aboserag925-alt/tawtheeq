@@ -187,25 +187,35 @@ test.describe('توثيق — النسخة الأولى', () => {
       const ref = renderToCanvas(pg, { imageFor }, 1);
       const a = c.getContext('2d').getImageData(0, 0, 1240, 1754).data;
       const b = ref.getContext('2d').getImageData(0, 0, 1240, 1754).data;
+      const gray = (d, i) => d[i] * 0.299 + d[i + 1] * 0.587 + d[i + 2] * 0.114;
       let bad = 0;
       let ink = 0;
-      for (let i = 0; i < a.length; i += 4) {
+      for (let y = 1; y < 1753; y++) {
         // عنصر خط النظام (t4) بيترسم صورة بخط الجهاز، وده بيختلف من جهاز لجهاز
         // (على CI ممكن ميبقاش فيه خط عربي أصلًا): بنستثنيه من المقارنة ونتحقق من نصه بس.
-        const row = Math.floor(i / 4 / 1240);
-        if (row >= 850 && row < 935) continue;
-        const g1 = a[i] * 0.299 + a[i + 1] * 0.587 + a[i + 2] * 0.114;
-        const g2 = b[i] * 0.299 + b[i + 1] * 0.587 + b[i + 2] * 0.114;
-        if (g2 < 128) ink++;
-        if (Math.abs(g1 - g2) > 64) bad++;
+        if (y >= 850 && y < 935) continue;
+        for (let x = 1; x < 1239; x++) {
+          const i = (y * 1240 + x) * 4;
+          const g2 = gray(b, i);
+          if (g2 < 128) ink++;
+          if (Math.abs(gray(a, i) - g2) <= 64) continue;
+          // نسمح ببكسل واحد فرق تقريب بين إصدارات كروم؛ أي إزاحة حقيقية أكبر من كده
+          let near = false;
+          for (let dy = -1; dy <= 1 && !near; dy++) {
+            for (let dx = -1; dx <= 1 && !near; dx++) {
+              if (Math.abs(gray(a, ((y + dy) * 1240 + x + dx) * 4) - g2) <= 64) near = true;
+            }
+          }
+          if (!near) bad++;
+        }
       }
       const tc = await p1.getTextContent();
       return { bad, ink, text: tc.items.map((i) => i.str).join('\n') };
     });
-    // كل حبر النص في مكانه: الفرق أقل من ٥٪ من حبر الصفحة (حواف التنعيم فقط؛ حاليًا ≈١٪).
-    // لو سطر اتزاح بضع بكسلات الفرق بيقفز لأكتر من ٣٠٪.
+    // كل حبر النص في مكانه (بسماح بكسل واحد): الفرق أقل من ٢٪ من حبر الصفحة.
+    // إزاحة بكسلين بترفع النسبة لـ ≈٤٪، و٣ بكسلات لـ ≈٨٪.
     expect(res.ink).toBeGreaterThan(5000);
-    expect(res.bad / res.ink, 'نسبة الحبر المختلف').toBeLessThan(0.05);
+    expect(res.bad / res.ink, 'نسبة الحبر المختلف').toBeLessThan(0.02);
     expect(res.text).toContain('مجموع الفتاوى');
     expect(res.text).toContain('2024');
     expect(res.text).toContain('English');
