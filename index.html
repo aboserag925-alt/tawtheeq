@@ -184,6 +184,7 @@
         <div class="stagebar__end">
           <button class="btn btn--ghost" id="btn-export-png">PNG ×2</button>
           <button class="btn btn--ghost" id="btn-export-pdf">PDF</button>
+          <button class="btn btn--ghost" id="btn-export-options">خيارات التصدير</button>
           <button class="btn btn--ghost" id="btn-share">مشاركة</button>
           <span class="saved" id="saved-tag">محفوظ</span>
         </div>
@@ -301,6 +302,27 @@
   <button type="button" class="credit-bar__link" id="btn-about">عن التطبيق</button>
 </footer>
 
+<dialog id="export-dialog" class="about export-dialog" aria-labelledby="export-title">
+  <h2 id="export-title">خيارات تصدير PDF</h2>
+  <p id="export-description">اختر الصفحات والجودة. تُجهّز الملفات محليًا فقط.</p>
+  <label class="field"><span>الصفحات</span>
+    <select id="export-scope"><option value="all">جميع الصفحات</option><option value="current">الصفحة الحالية</option><option value="range">نطاق صفحات</option></select>
+  </label>
+  <div id="export-range" class="row" hidden>
+    <label class="field"><span>من</span><input type="number" id="export-from" min="1" step="1" value="1"/></label>
+    <label class="field"><span>إلى</span><input type="number" id="export-to" min="1" step="1" value="1"/></label>
+  </div>
+  <label class="field"><span>الجودة</span>
+    <select id="export-scale"><option value="2">عالية — 300 DPI</option><option value="1">اقتصادية — 150 DPI</option></select>
+  </label>
+  <p id="export-status" role="status"></p>
+  <div class="export-actions">
+    <button type="button" class="btn btn--primary" id="export-prepare">تجهيز الملف</button>
+    <button type="button" class="btn btn--ghost" id="export-download" disabled>تنزيل PDF</button>
+    <button type="button" class="btn btn--ghost" id="export-share" disabled>مشاركة الملف</button>
+    <button type="button" class="btn btn--ghost" id="export-close">إغلاق</button>
+  </div>
+</dialog>
 <dialog id="about-dialog" class="about">
   <h2>توثيق</h2>
   <p>أداة عربية لتوثيق صفحات الكتب: تفتح PDF، تقص مقطعًا أو تقتبس نصه، تحرّر صفحة A4 بالغلاف واللوجو والختم، وتصدّر PNG وPDF. فيها سكانر للموبايل.</p>

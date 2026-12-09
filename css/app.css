@@ -329,3 +329,12 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
   .layer-list { max-height:280px; }
   .side { min-width:0; }
 }
+
+.export-dialog { width:min(92vw,480px); max-height:85dvh; overflow:auto; }
+.export-dialog .field { color:#221d15; margin-block:10px; }
+.export-dialog .field span { color:#4d483f; }
+.export-dialog select,.export-dialog input { background:#fff; color:#221d15; border:1px solid #9a8e79; min-height:44px; }
+.export-dialog .export-actions { display:flex; flex-wrap:wrap; gap:8px; }
+.export-dialog .btn { background:#14231d; color:#fff; min-height:44px; }
+.export-dialog .btn:disabled { opacity:.45; cursor:not-allowed; }
+#export-status { min-height:1.5em; font-weight:700; }

@@ -488,12 +488,77 @@ export function initApp(project) {
     toast('تعذّر التصدير');
   }
 
-  $('btn-share').addEventListener('click', async () => {
+  // Preparation and sharing are separate gestures so mobile Web Share retains user activation.
+  const exportDialog = $('export-dialog');
+  let prepared = null;
+  let preparing = false;
+  function invalidateExport() {
+    prepared = null;
+    $('export-download').disabled = true;
+    $('export-share').disabled = true;
+    $('export-status').textContent = '';
+    $('export-range').hidden = $('export-scope').value !== 'range';
+  }
+  function openExport() {
+    if (preparing || exportDialog.open) return;
+    $('export-scope').value = 'all';
+    $('export-scale').value = '2';
+    $('export-from').max = $('export-to').max = proj.pages.length;
+    $('export-from').value = 1;
+    $('export-to').value = proj.pages.length;
+    invalidateExport();
+    exportDialog.showModal();
+  }
+  $('btn-share').addEventListener('click',openExport);
+  $('btn-export-options').addEventListener('click',openExport);
+  for (const id of ['export-scope','export-from','export-to','export-scale']) $(id).addEventListener('change',invalidateExport);
+  $('export-close').addEventListener('click',()=>{ if(!preparing) exportDialog.close(); });
+  exportDialog.addEventListener('cancel',e=>{ if(preparing) e.preventDefault(); });
+  exportDialog.addEventListener('close',invalidateExport);
+  $('export-prepare').addEventListener('click',async()=>{
+    if(preparing) return;
+    invalidateExport();
+    const scope=$('export-scope').value;
+    let from=1,to=proj.pages.length;
+    if(scope==='current') from=to=proj.active+1;
+    if(scope==='range') { from=Number($('export-from').value); to=Number($('export-to').value); }
+    if(!Number.isInteger(from)||!Number.isInteger(to)||from<1||to>proj.pages.length||from>to) {
+      $('export-status').textContent='نطاق الصفحات غير صالح';
+      return;
+    }
+    const scale=Number($('export-scale').value);
+    const pages=structuredClone(proj.pages.slice(from-1,to));
+    const filename=safeName()+(scope==='all'?'':'-'+from+'-'+to)+'.pdf';
+    preparing=true;
+    const controls=['export-scope','export-scale','export-from','export-to','export-prepare','export-close'];
+    controls.forEach(id=>$(id).disabled=true);
+    $('export-status').textContent='جارٍ تجهيز الملف…';
     try {
-      const blob = await projectToPdf(proj.pages, imageFor, 2);
-      const ok = await shareBlob(blob, `${safeName()}.pdf`, proj.name).catch(() => false);
-      if (!ok) { download(blob, `${safeName()}.pdf`); toast('المشاركة غير متاحة هنا — تم تنزيل الملف'); }
-    } catch (err) { console.error(err); toast('تعذّرت المشاركة'); }
+      const blob=await projectToPdf(pages,imageFor,scale);
+      prepared={blob,filename,title:proj.name};
+      $('export-download').disabled=false;
+      $('export-share').disabled=false;
+      $('export-status').textContent='الملف جاهز — '+toArabicDigits(pages.length)+' صفحة';
+    } catch(err) {
+      $('export-status').textContent='تعذّر تجهيز الملف. تحقّق من الخطوط والذاكرة.';
+      console.error(err);
+    } finally {
+      preparing=false;
+      controls.forEach(id=>$(id).disabled=false);
+    }
+  });
+  $('export-download').addEventListener('click',()=>{
+    if(prepared) download(prepared.blob,prepared.filename);
+  });
+  $('export-share').addEventListener('click',async()=>{
+    if(!prepared) return;
+    const {blob,filename,title}=prepared;
+    try {
+      const shared=await shareBlob(blob,filename,title);
+      $('export-status').textContent=shared?'تمت المشاركة':'المشاركة غير متاحة؛ يمكنك تنزيل الملف';
+    } catch(err) {
+      $('export-status').textContent=err?.name==='AbortError'?'أُلغيت المشاركة':'تعذّرت المشاركة؛ يمكنك تنزيل الملف';
+    }
   });
 
   $('project-name').addEventListener('input', (e) => { proj.name = e.target.value; markDirty(); });

@@ -13,14 +13,6 @@ export function canvasToBlob(canvas, type = 'image/png', quality) {
   });
 }
 
-function dataUrlToBytes(dataUrl) {
-  const b64 = dataUrl.split(',')[1];
-  const bin = atob(b64);
-  const out = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
-  return out;
-}
-
 export async function renderPageCanvas(page, imageFor, scale = 2) {
   await ensureFonts();
   guardFonts([page]);
@@ -35,11 +27,17 @@ export async function pageToPng(page, imageFor, scale = 2) {
 export async function projectToPdf(pages, imageFor, scale = 2) {
   await ensureFonts();
   guardFonts(pages);
-  const items = pages.map((page) => {
+  if (!pages.length || ![1,2].includes(scale)) throw Error('invalid-export');
+  const items = [];
+  for (const page of pages) {
     const canvas = renderToCanvas(page, { imageFor }, scale);
-    const jpeg = dataUrlToBytes(canvas.toDataURL('image/jpeg', 0.92));
-    return { jpeg, w: canvas.width, h: canvas.height };
-  });
+    try {
+      const jpeg = new Uint8Array(await (await canvasToBlob(canvas, 'image/jpeg', 0.92)).arrayBuffer());
+      items.push({ jpeg, w: canvas.width, h: canvas.height });
+    } finally {
+      canvas.width = canvas.height = 1;
+    }
+  }
   return new Blob([buildPdf(items)], { type: 'application/pdf' });
 }
 
