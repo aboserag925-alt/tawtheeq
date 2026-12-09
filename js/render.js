@@ -36,67 +36,104 @@ export function layoutText(ctx, el) {
   return { lines, lh, pad, maxW, height, spaceW };
 }
 
-function drawLine(ctx, line, el, box, L, y) {
-  if (!line.words.length) return;
+// مواضع رسم السطر: كل مقطع {text, x, align} بنفس منطق الكانفس (textAlign + اتجاه rtl).
+// المعاينة وPNG وPDF النصّي كلهم بيستخدموا الدالة دي، فالكلمات بتقع في نفس المكان.
+export function placeLine(ctx, line, el, box, L) {
+  if (!line.words.length) return [];
   const right = box.x + box.w - L.pad;
   const justify = el.align === 'justify' && !line.paraEnd && line.words.length > 1;
   if (!justify) {
-    ctx.textAlign = el.align === 'center' ? 'center' : el.align === 'left' ? 'left' : 'right';
+    const align = el.align === 'center' ? 'center' : el.align === 'left' ? 'left' : 'right';
     const x = el.align === 'center' ? box.x + box.w / 2 : el.align === 'left' ? box.x + L.pad : right;
-    ctx.fillText(line.text, x, y);
-    return;
+    return [{ text: line.text, x, align }];
   }
   const extra = (L.maxW - line.width) / (line.words.length - 1);
   const gap = L.spaceW + Math.max(0, Math.min(extra, L.spaceW * 1.8));
-  ctx.textAlign = 'right';
+  const out = [];
   let x = right;
   for (const w of line.words) {
-    ctx.fillText(w, x, y);
+    out.push({ text: w, x, align: 'right' });
     x -= ctx.measureText(w).width + gap;
+  }
+  return out;
+}
+
+function drawLine(ctx, line, el, box, L, y) {
+  for (const run of placeLine(ctx, line, el, box, L)) {
+    ctx.textAlign = run.align;
+    ctx.fillText(run.text, run.x, y);
   }
 }
 
-function drawTextBlock(ctx, el, box) {
+// تخطيط نص العنصر كاملًا: السطور بمواضعها (خط الوسط y) ومستطيلات التظليل.
+export function textLayout(ctx, el, box) {
+  const lines = [];
+  const highlights = [];
+  if (el.type === 'bar') {
+    const inner = { ...el, padding: el.padding ?? 22, align: el.align || 'center' };
+    const L = layoutText(ctx, inner);
+    ctx.font = fontStr(el, el.size);
+    const top = box.y + Math.max(0, (box.h - L.height) / 2);
+    const lbox = { ...box, y: top, h: box.h };
+    let y = top + L.pad + L.lh / 2;
+    for (const line of L.lines) {
+      lines.push({ y, runs: placeLine(ctx, line, inner, lbox, L) });
+      y += L.lh;
+    }
+    return { L, lines, highlights };
+  }
   const L = layoutText(ctx, el);
   ctx.font = fontStr(el, el.size);
-  ctx.textBaseline = 'middle';
-  ctx.fillStyle = el.color || '#111';
   let y = box.y + L.pad + L.lh / 2;
   for (const line of L.lines) {
     if (el.highlight && line.words.length) {
       const w = (el.align === 'justify' && !line.paraEnd) ? L.maxW : Math.min(line.width, L.maxW);
       const x = el.align === 'center' ? box.x + box.w / 2 - w / 2 : el.align === 'left' ? box.x + L.pad : box.x + box.w - L.pad - w;
-      ctx.save();
-      ctx.fillStyle = el.highlightColor || '#F5A57C';
-      ctx.fillRect(x - 6, y - L.lh / 2 + 3, w + 12, L.lh - 6);
-      ctx.restore();
-      ctx.fillStyle = el.color || '#111';
-      ctx.font = fontStr(el, el.size);
+      highlights.push({ x: x - 6, y: y - L.lh / 2 + 3, w: w + 12, h: L.lh - 6 });
     }
-    drawLine(ctx, line, el, box, L, y);
+    lines.push({ y, runs: placeLine(ctx, line, el, box, L) });
     y += L.lh;
   }
-  return L.height;
+  return { L, lines, highlights };
+}
+
+function drawTextBlock(ctx, el, box) {
+  const T = textLayout(ctx, el, box);
+  ctx.textBaseline = 'middle';
+  T.highlights.forEach((h) => {
+    ctx.save();
+    ctx.fillStyle = el.highlightColor || '#F5A57C';
+    ctx.fillRect(h.x, h.y, h.w, h.h);
+    ctx.restore();
+  });
+  ctx.font = fontStr(el, el.size);
+  ctx.fillStyle = el.color || '#111';
+  for (const line of T.lines) {
+    for (const run of line.runs) {
+      ctx.textAlign = run.align;
+      ctx.fillText(run.text, run.x, line.y);
+    }
+  }
+  return T.L.height;
 }
 
 function drawBar(ctx, el, box) {
   ctx.fillStyle = el.fill || '#111111';
   ctx.fillRect(box.x, box.y, box.w, box.h);
-  const inner = { ...el, padding: el.padding ?? 22, align: el.align || 'center' };
-  const L = layoutText(ctx, inner);
+  const T = textLayout(ctx, el, box);
   ctx.font = fontStr(el, el.size);
   ctx.textBaseline = 'middle';
   ctx.fillStyle = el.color || '#fff';
-  const top = box.y + Math.max(0, (box.h - L.height) / 2);
-  let y = top + L.pad + L.lh / 2;
-  for (const line of L.lines) {
-    drawLine(ctx, line, { ...inner, align: el.align || 'center' }, { ...box, y: top, h: box.h }, L, y);
-    y += L.lh;
+  for (const line of T.lines) {
+    for (const run of line.runs) {
+      ctx.textAlign = run.align;
+      ctx.fillText(run.text, run.x, line.y);
+    }
   }
-  return Math.max(box.h, L.height);
+  return Math.max(box.h, T.L.height);
 }
 
-function drawImage(ctx, el, box, opts) {
+export function drawImage(ctx, el, box, opts) {
   const img = el.asset && opts.imageFor ? opts.imageFor(el.asset) : null;
   ctx.save();
   if (el.border) {
@@ -143,7 +180,7 @@ export function computeBox(ctx, el, opts = {}) {
 }
 
 // تنبيه ثابت على الصفحة (وفي التصدير) إن النص اتعدّل يدويًا بعد القص
-function drawEditedBadge(ctx, box) {
+export function drawEditedBadge(ctx, box) {
   const label = 'النص معدّل يدويًا';
   ctx.save();
   ctx.font = '400 18px Cairo, sans-serif';
@@ -169,6 +206,24 @@ function drawEditedBadge(ctx, box) {
   ctx.restore();
 }
 
+// رسم عنصر واحد داخل صندوقه (بدون الدوران والشفافية: دول على المستدعي)
+export function drawElement(ctx, el, box, opts = {}) {
+  if (el.type === 'bar') drawBar(ctx, el, box);
+  else if (el.type === 'text' || el.type === 'quote') {
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(box.x - 2, box.y - 2, box.w + 4, box.h + 4);
+    ctx.clip();
+    drawTextBlock(ctx, el, box);
+    if (isEdited(el)) drawEditedBadge(ctx, box);
+    ctx.restore();
+  } else if (el.type === 'image') drawImage(ctx, el, box, opts);
+  else if (el.type === 'line') {
+    ctx.fillStyle = el.color || '#d9c48a';
+    ctx.fillRect(box.x, box.y, box.w, el.h || 2);
+  }
+}
+
 export function renderPage(ctx, page, opts = {}) {
   const boxes = {};
   ctx.save();
@@ -190,20 +245,7 @@ export function renderPage(ctx, page, opts = {}) {
       ctx.rotate((el.rot * Math.PI) / 180);
       ctx.translate(-cx, -cy);
     }
-    if (el.type === 'bar') drawBar(ctx, el, box);
-    else if (el.type === 'text' || el.type === 'quote') {
-      ctx.save();
-      ctx.beginPath();
-      ctx.rect(box.x - 2, box.y - 2, box.w + 4, box.h + 4);
-      ctx.clip();
-      drawTextBlock(ctx, el, box);
-      if (isEdited(el)) drawEditedBadge(ctx, box);
-      ctx.restore();
-    } else if (el.type === 'image') drawImage(ctx, el, box, opts);
-    else if (el.type === 'line') {
-      ctx.fillStyle = el.color || '#d9c48a';
-      ctx.fillRect(box.x, box.y, box.w, el.h || 2);
-    }
+    drawElement(ctx, el, box, opts);
     ctx.restore();
   }
   ctx.restore();

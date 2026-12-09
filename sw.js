@@ -1,5 +1,5 @@
 // Versioned, complete offline cache. Bump VERSION when changing application assets.
-const VERSION = 'v5-offline';
+const VERSION = 'v6-textpdf';
 const PREFIX = 'tawtheeq:' + self.registration.scope + ':';
 const CACHE = PREFIX + VERSION;
 const FILES = [
@@ -8,6 +8,10 @@ const FILES = [
   "fonts/amiri-700.woff2",
   "fonts/cairo-400.woff2",
   "fonts/cairo-700.woff2",
+  "fonts/pdf/amiri-400.ttf",
+  "fonts/pdf/amiri-700.ttf",
+  "fonts/pdf/cairo-400.ttf",
+  "fonts/pdf/cairo-700.ttf",
   "icons/icon-192.png",
   "icons/icon-512.png",
   "index.html",
@@ -22,7 +26,12 @@ const FILES = [
   "js/render.js",
   "js/scanner.js",
   "js/state.js",
+  "js/textpdf.js",
   "manifest.webmanifest",
+  "vendor/harfbuzzjs/harfbuzz-subset.wasm",
+  "vendor/harfbuzzjs/harfbuzz.js",
+  "vendor/harfbuzzjs/harfbuzz.wasm",
+  "vendor/harfbuzzjs/index.mjs",
   "vendor/pdfjs/cmaps/78-EUC-H.bcmap",
   "vendor/pdfjs/cmaps/78-EUC-V.bcmap",
   "vendor/pdfjs/cmaps/78-H.bcmap",
