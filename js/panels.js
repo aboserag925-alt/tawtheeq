@@ -5,6 +5,7 @@ import { layoutText, computeBox } from './render.js';
 import { pageToPng, projectToPdf, download, shareBlob, canvasToBlob } from './export.js';
 import * as pdfdoc from './pdfdoc.js';
 import { createScanner } from './scanner.js';
+import { ocrSupported, recognizeArabic, formatOcr, stopOcr } from './ocr.js';
 
 const $ = (id) => document.getElementById(id);
 const MARGIN = 64;
@@ -859,12 +860,13 @@ export function initApp(project) {
     if (!pdfdoc.doc.pdf) return;
     const epoch=++sourceEpoch;
     visibleSource=null;clearExtraction();
+    delete $('viewer-inner').dataset.page;
     const source={kind:'pdf',name:pdfdoc.doc.name,pdfPage:pdfdoc.doc.page,fingerprint:pdfdoc.doc.fingerprint};
     renderQueue=renderQueue.catch(()=>{}).then(async()=>{
       if(epoch!==sourceEpoch) return;
       $('pdf-pageinfo').textContent = 'صفحة '+toArabicDigits(source.pdfPage)+' من '+toArabicDigits(pdfdoc.doc.numPages);
       await pdfdoc.renderPdfPage({canvas:$('pdf-canvas'),textLayer:$('text-layer')});
-      if(epoch===sourceEpoch) visibleSource=source;
+      if(epoch===sourceEpoch) { visibleSource=source; $('viewer-inner').dataset.page=String(source.pdfPage); }
     });
     await renderQueue;
   }
@@ -968,17 +970,45 @@ export function initApp(project) {
     toast('أُضيفت الصفحة كصورة في المحرّر');
   });
 
+  // صورة الصفحة المعروضة كاملة: من الـPDF نفسه بدقة 300 نقطة، أو صورة الصفحة بدقتها
+  async function visiblePageImage() {
+    const canvas = $('pdf-canvas');
+    if (sourceKind === 'pdf') {
+      try {
+        const full = await pdfdoc.renderPageCanvas(300);
+        if (full) return full;
+      } catch (err) { console.error(err); }
+    }
+    return canvas;
+  }
+  async function ocrVisiblePage() {
+    if (!visibleSource || !sourceOpen()) return toast('افتح كتابًا أو صورة صفحة أولًا');
+    const origin = structuredClone(visibleSource);
+    const epoch = sourceEpoch;
+    openOcr({ origin });
+    const image = await visiblePageImage();
+    if (epoch !== sourceEpoch) return closeOcr();
+    void runOcr(image);
+  }
+
   $('btn-page-text').addEventListener('click', async () => {
+    if (visibleSource?.kind === 'image') return ocrVisiblePage();
     if (visibleSource?.kind!=='pdf') return toast('افتح كتابًا أولًا');
     const source=structuredClone(visibleSource);
     const epoch=sourceEpoch;
     const text = await pdfdoc.extractPageText(source.pdfPage);
     if(epoch!==sourceEpoch) return;
+    // صفحة مصوّرة بلا طبقة نص: نقرأها بالتعرّف الضوئي مباشرة
+    if (!text.trim()) {
+      clearExtraction();
+      if (ocrSupported()) return ocrVisiblePage();
+      return toast('هذه الصفحة بلا نص قابل للاستخراج (صورة)');
+    }
     extractedSource={...source,text:text.trim()};
     $('page-text-panel').hidden = false;
     $('page-text-area').value = text || '';
-    if (!text) toast('هذه الصفحة بلا نص قابل للاستخراج (صورة)');
   });
+  $('btn-page-ocr-instead').addEventListener('click', () => ocrVisiblePage());
 
   $('btn-use-text').addEventListener('click', () => {
     const text = $('page-text-area').value.trim();
@@ -1022,6 +1052,12 @@ export function initApp(project) {
       const quoteBtn = document.createElement('button');
       quoteBtn.textContent = 'اقتباس + صورة الأصل';
       quoteBtn.addEventListener('click', () => addQuoteWithSource(id));
+      const ocrBtn = document.createElement('button');
+      ocrBtn.textContent = 'استخراج النص';
+      ocrBtn.addEventListener('click', () => {
+        openOcr({ origin: { ...structuredClone(a.origin || {}), assetId: id } });
+        void runOcr(a.src);
+      });
       const delBtn = document.createElement('button');
       delBtn.textContent = 'حذف';
       delBtn.addEventListener('click', () => {
@@ -1032,7 +1068,7 @@ export function initApp(project) {
         renderClips();
         markDirty();
       });
-      bar.append(addBtn, quoteBtn, delBtn);
+      bar.append(addBtn, quoteBtn, ocrBtn, delBtn);
       card.append(img, bar);
       wrap.appendChild(card);
     });
@@ -1302,6 +1338,135 @@ export function initApp(project) {
     if (scanMode !== 'result') return toast('صحّح المنظور أولًا');
     const blob = await canvasToBlob($('scan-crop'), 'image/png');
     download(blob, `scan-${Date.now()}.png`);
+  });
+
+  $('btn-scan-ocr').addEventListener('click', () => {
+    if (scanMode !== 'result') return toast('صحّح المنظور أولًا');
+    const canvas = $('scan-crop');
+    const copy = document.createElement('canvas');
+    copy.width = canvas.width;
+    copy.height = canvas.height;
+    copy.getContext('2d').drawImage(canvas, 0, 0);
+    openOcr({ origin: null, toEditor: true });
+    void runOcr(copy);
+  });
+
+  // ---------------- OCR: استخراج النص من الصور على الجهاز ----------------
+  let ocrRun = 0;
+  let ocrBusy = false;
+  let ocrRaw = null;
+  let ocrEdited = false;
+  let ocrTarget = null;
+  const ocrOptions = () => ({ keepTashkeel: $('ocr-keep-tashkeel').checked, keepLines: $('ocr-keep-lines').checked });
+  function ocrSetStatus(text, progress = null) {
+    $('ocr-status').textContent = text;
+    $('ocr-progress').hidden = false;
+    const bar = $('ocr-bar');
+    if (progress === null) bar.removeAttribute('value');
+    else bar.value = progress;
+  }
+  function ocrSetReady(ready) {
+    $('ocr-use').disabled = !ready;
+    $('ocr-copy').disabled = !ready;
+    $('ocr-text').readOnly = !ready;
+  }
+  function openOcr(target) {
+    ocrRun++;
+    ocrTarget = target;
+    ocrRaw = null;
+    ocrEdited = false;
+    $('ocr-text').value = '';
+    ocrSetReady(false);
+    if (!ocrSupported()) {
+      ocrSetStatus('هذا المتصفح لا يدعم استخراج النص — حدّث المتصفح', 0);
+    } else {
+      ocrSetStatus('جارٍ تجهيز الصورة…', null);
+    }
+    const dlg = $('ocr-dialog');
+    if (!dlg.open) dlg.showModal();
+  }
+  function closeOcr() {
+    const dlg = $('ocr-dialog');
+    if (dlg.open) dlg.close();
+  }
+  async function runOcr(image) {
+    if (!ocrSupported()) return;
+    const run = ocrRun;
+    ocrBusy = true;
+    try {
+      const res = await recognizeArabic(image, {
+        onProgress: ({ stage, progress }) => {
+          if (run !== ocrRun) return;
+          if (stage === 'read') ocrSetStatus(`جارٍ قراءة النص… ${toArabicDigits(Math.round(progress * 100))}٪`, progress);
+          else ocrSetStatus('جارٍ تجهيز القارئ العربي…', null);
+        },
+      });
+      if (run !== ocrRun) return;
+      ocrRaw = res.paragraphs;
+      $('ocr-text').value = formatOcr(ocrRaw, ocrOptions());
+      ocrEdited = false;
+      if (!$('ocr-text').value.trim()) {
+        ocrSetStatus('لم يُعثر على نص واضح — جرّب صورة أوضح أو قصًّا أصغر حول النص', 1);
+        return;
+      }
+      ocrSetReady(true);
+      ocrSetStatus(`اكتملت القراءة — ثقة القارئ ${toArabicDigits(res.confidence)}٪`, 1);
+    } catch (err) {
+      if (run !== ocrRun) return;
+      console.error(err);
+      ocrSetStatus('تعذّرت قراءة النص من هذه الصورة', 0);
+    } finally {
+      if (run === ocrRun) ocrBusy = false;
+    }
+  }
+  $('ocr-text').addEventListener('input', () => { ocrEdited = true; });
+  ['ocr-keep-tashkeel', 'ocr-keep-lines'].forEach((id) => {
+    $(id).addEventListener('change', async (e) => {
+      if (!ocrRaw) return;
+      if (ocrEdited && !await confirmAction('سيُعاد ترتيب النص وتضيع تعديلاتك عليه. متابعة؟', 'متابعة')) {
+        e.target.checked = !e.target.checked;
+        return;
+      }
+      $('ocr-text').value = formatOcr(ocrRaw, ocrOptions());
+      ocrEdited = false;
+    });
+  });
+  $('ocr-dialog').addEventListener('close', () => {
+    ocrRun++;
+    if (ocrBusy) { ocrBusy = false; void stopOcr(); }
+  });
+  $('ocr-close').addEventListener('click', closeOcr);
+  $('ocr-copy').addEventListener('click', async () => {
+    const text = $('ocr-text').value.trim();
+    if (!text) return;
+    try {
+      await navigator.clipboard.writeText(text);
+      toast('نُسخ النص');
+    } catch {
+      $('ocr-text').select();
+      toast('حدّد النص وانسخه يدويًا');
+    }
+  });
+  $('ocr-use').addEventListener('click', () => {
+    const text = $('ocr-text').value.trim();
+    if (!text) return toast('لا يوجد نص');
+    const node = ADD.quote();
+    node.text = text;
+    // نص التعرّف الضوئي ليس نصًّا أصليًا موثوقًا، فلا نعلّم تصحيحاته بشارة «معدّل»
+    if (ocrTarget?.origin) {
+      node.origin = { ...structuredClone(ocrTarget.origin), text: '', ocr: true };
+      if (!attachSource(page(), node.origin)) return;
+    }
+    node.z = Math.max(0, ...page().elements.map((e) => e.z ?? 0)) + 1;
+    page().elements.push(node);
+    editor.select(node.id);
+    renderAll();
+    refreshInspector();
+    markDirty();
+    const toEditor = ocrTarget?.toEditor;
+    closeOcr();
+    if (toEditor) document.querySelector('.tab[data-tab="editor"]').click();
+    toast('أُضيف النص كاقتباس في صفحة التوثيق');
   });
 
   // ---------------- shortcuts ----------------
