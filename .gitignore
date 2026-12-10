@@ -7,3 +7,14 @@ playwright-report/
 /dist/
 
 /preview-package/
+
+# Android (TWA)
+android/*.keystore
+android/*.jks
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+android/*.aab
+android/*.apk
+android/*.idsig
