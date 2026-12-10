@@ -161,3 +161,22 @@ export async function fitWidthScale(width) {
   const w = page.getViewport({ scale: 1 }).width;
   return Math.max(0.5, Math.min(2.5, Math.round((width / w) * 100) / 100));
 }
+
+// الصفحة الحالية كاملة على canvas بدقة معيّنة (بلا ضغط JPEG) — للتعرّف الضوئي على النص
+export async function renderPageCanvas(dpi = 300, maxSide = 4200) {
+  if (!doc.pdf) return null;
+  const page = await doc.pdf.getPage(doc.page);
+  const base = page.getViewport({ scale: 1 });
+  let scale = dpi / 72;
+  const longest = Math.max(base.width, base.height) * scale;
+  if (longest > maxSide) scale *= maxSide / longest;
+  const viewport = page.getViewport({ scale });
+  const out = document.createElement('canvas');
+  out.width = Math.round(viewport.width);
+  out.height = Math.round(viewport.height);
+  const ctx = out.getContext('2d');
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(0, 0, out.width, out.height);
+  await page.render({ canvasContext: ctx, viewport }).promise;
+  return out;
+}

@@ -40,6 +40,14 @@ await pdfPage.setContent(html, { waitUntil: 'load' });
 await pdfPage.pdf({ path: path.join(root, 'tests', 'fixtures', 'sample-book.pdf'), format: 'A4', printBackground: true });
 await pdfPage.setContent(page2, { waitUntil: 'load' });
 await pdfPage.pdf({ path: path.join(root, 'tests', 'fixtures', 'sample-book-2.pdf'), format: 'A4', printBackground: true });
+// كتاب «مصوَّر»: نفس الصفحة صورةً فقط بلا طبقة نص (لاختبار التعرّف الضوئي OCR)
+const shot = await browser.newPage({ viewport: { width: 794, height: 1123 }, deviceScaleFactor: 2 });
+await shot.setContent(html, { waitUntil: 'load' });
+const scan = await shot.screenshot({ type: 'jpeg', quality: 80 });
+await shot.setViewportSize({ width: 794, height: 1123 });
+await shot.setContent(`<!doctype html><html><head><style>@page{size:A4;margin:0}body{margin:0}img{display:block;width:210mm;height:297mm}</style></head><body><img src="data:image/jpeg;base64,${scan.toString('base64')}"></body></html>`, { waitUntil: 'load' });
+await shot.pdf({ path: path.join(root, 'tests', 'fixtures', 'scanned-book.pdf'), format: 'A4', printBackground: true });
+await shot.close();
 // صورة "تصوير صفحة" للاختبارات (سكانر)
 const photo = await browser.newPage({ viewport: { width: 900, height: 1200 } });
 await photo.setContent(`<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><style>

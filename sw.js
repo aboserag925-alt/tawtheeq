@@ -1,5 +1,5 @@
 // Versioned, complete offline cache. Bump VERSION when changing application assets.
-const VERSION = 'v8-ux';
+const VERSION = 'v9-ocr';
 const PREFIX = 'tawtheeq:' + self.registration.scope + ':';
 const CACHE = PREFIX + VERSION;
 const FILES = [
@@ -22,6 +22,8 @@ const FILES = [
   "js/export.js",
   "js/fonts.js",
   "js/main.js",
+  "js/ocr.js",
+  "js/ocrtext.js",
   "js/panels.js",
   "js/pdfdoc.js",
   "js/pdfwriter.js",
@@ -221,7 +223,13 @@ const FILES = [
   "vendor/pdfjs/standard_fonts/LiberationSans-Bold.ttf",
   "vendor/pdfjs/standard_fonts/LiberationSans-BoldItalic.ttf",
   "vendor/pdfjs/standard_fonts/LiberationSans-Italic.ttf",
-  "vendor/pdfjs/standard_fonts/LiberationSans-Regular.ttf"
+  "vendor/pdfjs/standard_fonts/LiberationSans-Regular.ttf",
+  "vendor/tesseract/LICENSE",
+  "vendor/tesseract/ara.traineddata.gz",
+  "vendor/tesseract/tesseract-core-simd-lstm.js",
+  "vendor/tesseract/tesseract-core-simd-lstm.wasm",
+  "vendor/tesseract/tesseract.esm.min.js",
+  "vendor/tesseract/worker.min.js"
 ];
 const urls = FILES.map(path => new URL(path, self.registration.scope).href);
 const allowed = new Set(urls);
