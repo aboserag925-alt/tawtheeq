@@ -32,7 +32,7 @@ test.describe('التعرّف الضوئي على النص العربي (OCR)', 
     await boot(page);
     await page.click('.tab[data-tab="source"]');
     await page.setInputFiles('#input-pdf', fixture('scanned-book.pdf'));
-    await expect(page.locator('#viewer-inner[data-page="1"]')).toBeVisible();
+    await expect(page.locator('#viewer-inner[data-ready="1"]')).toBeVisible();
     await page.click('#btn-page-text');
     const text = await waitOcr(page);
     for (const word of ['الحمد لله رب العالمين', 'المحققين', 'التصحيف', 'الكتاب']) expect(text).toContain(word);
@@ -65,7 +65,7 @@ test.describe('التعرّف الضوئي على النص العربي (OCR)', 
     await boot(page);
     await page.click('.tab[data-tab="source"]');
     await page.setInputFiles('#input-pdf', fixture('scanned-book.pdf'));
-    await expect(page.locator('#viewer-inner[data-page="1"]')).toBeVisible();
+    await expect(page.locator('#viewer-inner[data-ready="1"]')).toBeVisible();
     await page.click('#btn-crop-mode');
     const rect = await page.evaluate(() => {
       const r = document.getElementById('pdf-canvas').getBoundingClientRect();
