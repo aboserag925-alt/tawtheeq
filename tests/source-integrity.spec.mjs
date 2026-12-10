@@ -1,0 +1,23 @@
+import {test,expect} from '@playwright/test';
+import {fileURLToPath} from 'node:url';
+test('used source image cannot be deleted and linked PDF page cannot be relabelled',async({page})=>{
+ await page.goto('/index.html');await page.waitForSelector('body[data-ready="1"]');
+ await page.click('.tab[data-tab="source"]');
+ await page.setInputFiles('#input-pdf',fileURLToPath(new URL('./fixtures/sample-book.pdf',import.meta.url)));
+ await expect(page.locator('#toast')).toHaveText('تم فتح الكتاب');
+ await page.click('#btn-crop-mode');
+ const r=await page.locator('#pdf-canvas').boundingBox();
+ await page.mouse.move(r.x+60,r.y+120);await page.mouse.down();
+ await page.mouse.move(r.x+320,r.y+300,{steps:8});await page.mouse.up();
+ await expect(page.locator('.clip')).toHaveCount(1);
+ await page.locator('.clip__bar button').first().click();
+ await page.locator('.clip__bar button').last().click();
+ await expect(page.locator('#toast')).toContainText('المقتطف مستخدم');
+ await expect(page.locator('.clip')).toHaveCount(1);
+ await page.click('.tab[data-tab="editor"]');
+ await expect(page.locator('#source-page-number')).toHaveValue('1');
+ await expect(page.locator('#source-page-number')).not.toBeEditable();
+ await page.evaluate(()=>{const el=document.getElementById('source-page-number');el.value='99';el.dispatchEvent(new Event('change'));});
+ await expect(page.locator('#source-page-number')).toHaveValue('1');
+ expect(await page.evaluate(()=>window.__tawtheeq.project.pages[0].sourcePdfPage)).toBe(1);
+});

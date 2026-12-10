@@ -4,15 +4,18 @@ pdfjs.GlobalWorkerOptions.workerSrc = new URL('../vendor/pdfjs/pdf.worker.min.mj
 const CMAP = new URL('../vendor/pdfjs/cmaps/', import.meta.url).toString();
 const STD = new URL('../vendor/pdfjs/standard_fonts/', import.meta.url).toString();
 
-export const doc = { pdf: null, numPages: 0, page: 1, scale: 1.2, name: '' };
+export const doc = { pdf: null, numPages: 0, page: 1, scale: 1.2, name: '', fingerprint: '' };
 
 export async function openPdf(file) {
   const data = new Uint8Array(await file.arrayBuffer());
+  const hash = await crypto.subtle.digest('SHA-256', data);
+  const fingerprint = Array.from(new Uint8Array(hash), b=>b.toString(16).padStart(2,'0')).join('');
   const pdf = await pdfjs.getDocument({ data, cMapUrl: CMAP, cMapPacked: true, standardFontDataUrl: STD, isEvalSupported: false }).promise;
   doc.pdf = pdf;
   doc.numPages = pdf.numPages;
   doc.page = 1;
   doc.name = file.name || 'book.pdf';
+  doc.fingerprint = fingerprint;
   return doc;
 }
 

@@ -5,3 +5,5 @@ playwright-report/
 
 /node_modules
 /dist/
+
+/preview-package/

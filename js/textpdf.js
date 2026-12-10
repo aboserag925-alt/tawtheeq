@@ -24,7 +24,7 @@ const EMBEDDABLE = {
 // خط النظام يترسم صورة؛ النص المخفي فوقه بأقرب خط مضمّن
 const INVISIBLE_FOR = { serif: 'Amiri', 'sans-serif': 'Cairo' };
 
-const IMG_SCALE = 2; // الصور: ×2 من بكسلات الصفحة (≈300dpi على A4)
+let IMG_SCALE = 2; // الصور: ×2 من بكسلات الصفحة (≈300dpi على A4)، و×1 للدقة الاقتصادية (≈150dpi)
 const PT = A4[0] / PAGE_W; // بكسل الصفحة ← نقطة PDF
 
 let hbPromise = null;
@@ -718,6 +718,7 @@ export async function preloadPdfFonts(pages) {
 }
 
 export async function buildTextPdf(pages, opts = {}) {
+  IMG_SCALE = opts.scale === 1 ? 1 : 2;
   await preloadPdfFonts(pages);
   const w = new PdfWriter();
   const measureCanvas = document.createElement('canvas');

@@ -14,10 +14,10 @@ test('fresh offline install can open a new PDF without third-party traffic', asy
   await expect.poll(() => page.evaluate(() => Boolean(navigator.serviceWorker.controller)), { timeout: 30000 }).toBe(true);
   const missing = await page.evaluate(async () => {
     const keys = await caches.keys();
-    const key = keys.find(k => k.startsWith('tawtheeq:') && k.endsWith(':v8-ux'));
+    const key = keys.find(k => k.startsWith('tawtheeq:') && k.includes(':build-'));
     if (!key) return ['cache missing'];
     const cache = await caches.open(key);
-    const paths = ['js/book.js','js/textpdf.js','fonts/pdf/amiri-400.ttf','vendor/harfbuzzjs/harfbuzz.wasm','vendor/harfbuzzjs/harfbuzz-subset.wasm','vendor/pdfjs/pdf.min.mjs','vendor/pdfjs/pdf.worker.min.mjs','vendor/pdfjs/cmaps/Adobe-Japan1-UCS2.bcmap','vendor/pdfjs/standard_fonts/LiberationSans-Regular.ttf'];
+    const paths = ['ui/shell.js','ui/shell.css','js/book.js','js/textpdf.js','fonts/pdf/amiri-400.ttf','vendor/harfbuzzjs/harfbuzz.wasm','vendor/harfbuzzjs/harfbuzz-subset.wasm','vendor/pdfjs/pdf.min.mjs','vendor/pdfjs/pdf.worker.min.mjs','vendor/pdfjs/cmaps/Adobe-Japan1-UCS2.bcmap','vendor/pdfjs/standard_fonts/LiberationSans-Regular.ttf'];
     const found = await Promise.all(paths.map(p => cache.match(new URL(p, document.baseURI).href)));
     return paths.filter((_, i) => !found[i]);
   });
