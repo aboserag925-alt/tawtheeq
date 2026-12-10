@@ -45,6 +45,7 @@ body {
 .brand__text { display: flex; flex-direction: column; line-height: 1.15; }
 .brand__text strong { font-size: 18px; letter-spacing: .2px; color: var(--gold-soft); }
 .brand__text span { font-size: 11px; color: var(--muted); }
+.brand__credit { font-size: 10.5px; color: var(--muted); opacity: .85; margin-top: 1px; white-space: nowrap; }
 .tabs { display: flex; gap: 4px; background: #101d18; padding: 4px; border-radius: 999px; border: 1px solid var(--line); }
 .tab {
   border: 0; background: transparent; color: var(--muted);

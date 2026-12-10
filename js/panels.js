@@ -775,6 +775,8 @@ export function initApp(project) {
   let renderQueue=Promise.resolve();
   let sourceEpoch=0;
   function clearExtraction(){ extractedSource=null; $('page-text-panel').hidden=true; $('page-text-area').value=''; }
+  // علامة إن الصفحة المعروضة اترسمت بالكامل وجاهزة للقص واستخراج النص
+  function markSourceReady(on){ $('viewer-inner').dataset.ready = on ? '1' : '0'; }
   function attachSource(target,origin){
     if(!origin?.pdfPage) return true;
     if(origin.fingerprint && proj.pdfSource?.fingerprint && proj.pdfSource.fingerprint!==origin.fingerprint) {
@@ -806,7 +808,7 @@ export function initApp(project) {
     if (!file) return;
     try {
       const epoch=++sourceEpoch;
-      visibleSource=null; clearExtraction();
+      visibleSource=null; clearExtraction(); markSourceReady(false);
       await renderQueue.catch(()=>{});
       if(epoch!==sourceEpoch) return;
       await pdfdoc.openPdf(file);
@@ -832,7 +834,7 @@ export function initApp(project) {
     e.target.value = '';
     if (!file) return;
     const epoch=++sourceEpoch;
-    visibleSource=null;clearExtraction();
+    visibleSource=null;clearExtraction();markSourceReady(false);
     await renderQueue.catch(()=>{});
     if(epoch!==sourceEpoch) return;
     const src = await fileToDataUrl(file);
@@ -851,6 +853,7 @@ export function initApp(project) {
       $('viewer-inner').hidden = false;
       $('pdf-pageinfo').textContent = 'صورة صفحة';
       visibleSource={kind:'image',name:file.name,pdfPage:null};
+      markSourceReady(true);
     };
     img.src = src;
   });
@@ -858,13 +861,13 @@ export function initApp(project) {
   async function renderSource() {
     if (!pdfdoc.doc.pdf) return;
     const epoch=++sourceEpoch;
-    visibleSource=null;clearExtraction();
+    visibleSource=null;clearExtraction();markSourceReady(false);
     const source={kind:'pdf',name:pdfdoc.doc.name,pdfPage:pdfdoc.doc.page,fingerprint:pdfdoc.doc.fingerprint};
     renderQueue=renderQueue.catch(()=>{}).then(async()=>{
       if(epoch!==sourceEpoch) return;
       $('pdf-pageinfo').textContent = 'صفحة '+toArabicDigits(source.pdfPage)+' من '+toArabicDigits(pdfdoc.doc.numPages);
       await pdfdoc.renderPdfPage({canvas:$('pdf-canvas'),textLayer:$('text-layer')});
-      if(epoch===sourceEpoch) visibleSource=source;
+      if(epoch===sourceEpoch){ visibleSource=source; markSourceReady(true); }
     });
     await renderQueue;
   }

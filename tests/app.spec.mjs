@@ -141,6 +141,7 @@ test.describe('توثيق — النسخة الأولى', () => {
     await page.click('.tab[data-tab="source"]');
     await page.setInputFiles('#input-pdf', file);
     await expect(page.locator('#pdf-pageinfo')).toContainText('صفحة ١');
+    await expect(page.locator('#viewer-inner[data-ready="1"]')).toBeVisible();
     await page.click('#btn-page-text');
     await expect.poll(async () => (await page.inputValue('#page-text-area')).length, { timeout: 20_000 }).toBeGreaterThan(60);
     const text = await page.inputValue('#page-text-area');
@@ -228,7 +229,7 @@ test.describe('توثيق — النسخة الأولى', () => {
     await page.click('.tab[data-tab="source"]');
     await page.setInputFiles('#input-pdf', fixture('sample-book.pdf'));
     await expect(page.locator('#pdf-pageinfo')).toContainText('صفحة ١');
-    await expect(page.locator('#viewer-inner')).toBeVisible();
+    await expect(page.locator('#viewer-inner[data-ready="1"]')).toBeVisible();
     await expect(page.locator('#text-layer span').first()).toBeVisible({ timeout: 20_000 });
     const spans = await page.locator('#text-layer span').count();
     expect(spans).toBeGreaterThan(3);
@@ -266,7 +267,7 @@ test.describe('توثيق — النسخة الأولى', () => {
     await boot(page);
     await page.click('.tab[data-tab="source"]');
     await page.setInputFiles('#input-pdf', fixture('sample-book.pdf'));
-    await expect(page.locator('#viewer-inner')).toBeVisible();
+    await expect(page.locator('#viewer-inner[data-ready="1"]')).toBeVisible();
     await page.click('#btn-crop-mode');
     const rect = await page.evaluate(() => {
       const r = document.getElementById('pdf-canvas').getBoundingClientRect();
