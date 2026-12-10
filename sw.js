@@ -1,5 +1,5 @@
 // Versioned, complete offline cache. Bump VERSION when changing application assets.
-const VERSION = 'v9-play';
+const VERSION = 'v8-ux';
 const PREFIX = 'tawtheeq:' + self.registration.scope + ':';
 const CACHE = PREFIX + VERSION;
 const FILES = [

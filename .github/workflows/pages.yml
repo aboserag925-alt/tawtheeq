@@ -18,16 +18,20 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
-      - name: Build site folder (app files only)
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --ignore-scripts --no-audit --no-fund
+      - name: Build offline app into dist/
+        run: npm run build
+      - name: Add store images and domain links
         run: |
-          mkdir -p _site
-          cp -r index.html privacy.html manifest.webmanifest sw.js css js fonts icons vendor _site/
-          mkdir -p _site/store && cp store/*.png _site/store/
-          if [ -d .well-known ]; then cp -r .well-known _site/; fi
-          touch _site/.nojekyll
+          mkdir -p dist/store && cp store/*.png dist/store/
+          if [ -d .well-known ]; then cp -r .well-known dist/; fi
+          touch dist/.nojekyll
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
-          path: _site
+          path: dist
       - id: deployment
         uses: actions/deploy-pages@v4

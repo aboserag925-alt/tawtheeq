@@ -1,0 +1,26 @@
+import {test,expect} from '@playwright/test';
+test('undo and redo edits persist; a new edit clears redo',async({page})=>{
+  await page.goto('/index.html');
+  await page.waitForSelector('body[data-ready="1"]');
+  const count=()=>page.evaluate(()=>window.__tawtheeq.project.pages[0].elements.length);
+  const initial=await count();
+  await expect(page.locator('#btn-undo')).toBeDisabled();
+  await page.click('[data-add="quote"]');
+  expect(await count()).toBe(initial+1);
+  await page.click('#btn-undo');
+  await expect.poll(count).toBe(initial);
+  await expect(page.locator('#btn-redo')).toBeEnabled();
+  await page.click('#btn-redo');
+  await expect.poll(count).toBe(initial+1);
+  await expect(page.locator('#btn-undo')).toBeEnabled();
+  await page.click('#btn-undo');
+  await expect(page.locator('#btn-redo')).toBeEnabled();
+  await page.click('[data-add="text"]');
+  await expect(page.locator('#btn-redo')).toBeDisabled();
+  await page.click('#btn-undo');
+  await expect.poll(count).toBe(initial);
+  await expect(page.locator('#saved-tag')).toHaveText('محفوظ');
+  await page.reload();
+  await page.waitForSelector('body[data-ready="1"]');
+  expect(await count()).toBe(initial);
+});

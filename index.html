@@ -24,6 +24,8 @@
     <button class="tab" data-tab="scanner" role="tab">السكانر</button>
   </nav>
   <div class="appbar__actions">
+    <button type="button" class="btn btn--ghost" id="btn-undo" title="Ctrl+Z" disabled>تراجع</button>
+    <button type="button" class="btn btn--ghost" id="btn-redo" title="Ctrl+Shift+Z" disabled>إعادة</button>
     <button class="btn btn--ghost" id="btn-add-page">+ صفحة</button>
   </div>
 </header>
@@ -32,6 +34,7 @@
   <!-- ============ EDITOR ============ -->
   <section class="panel is-active" id="panel-editor">
     <aside class="side" id="side">
+      <div id="react-layer-panel"></div>
       <p class="empty" id="inspector-empty">اضغط على أي عنصر في الصفحة لتعديله — سحب للتحريك، المقابض للتحجيم، ومقبض الدوران أعلى الإطار. أو أضف عنصرًا جديدًا من الأسفل.</p>
 
       <div class="inspector" id="inspector" hidden>
@@ -132,7 +135,7 @@
 
       <details class="sect" id="backup-sect">
         <summary>نسخة احتياطية</summary>
-        <p class="hint">تصدير كل المشاريع في ملف واحد، واستيراده على أي جهاز.</p>
+        <p class="hint">تصدير كل المشاريع والقوالب الشخصية في ملف واحد، واستيراده على أي جهاز.</p>
         <div class="addbtns">
           <button id="btn-backup-export">تصدير كل المشاريع</button>
           <button id="btn-backup-import">استيراد نسخة</button>
@@ -166,6 +169,9 @@
       <details class="sect" open>
         <summary>المشروع والتصدير</summary>
         <label class="field"><span>اسم المشروع</span><input id="project-name" type="text" /></label>
+        <label class="field"><span>رقم صفحة المصدر PDF (اختياري)</span><input type="number" id="source-page-number" min="1" step="1" placeholder="غير محدد"/></label>
+        <p class="hint" id="source-printed-number"></p>
+        <p class="hint" id="source-lock-hint" hidden>رقم صفحة PDF مرتبط بمصدر مقتطف موجود. استخدم فرق الصفحات لتصحيح الرقم المطبوع.</p>
         <div class="row">
           <label class="field"><span>مشاريعك على هذا الجهاز</span><select id="project-switch"></select></label>
           <button class="btn btn--ghost" id="btn-new-project" type="button">مشروع جديد</button>
@@ -195,6 +201,7 @@
         <div class="stagebar__end">
           <button class="btn btn--ghost" id="btn-export-png">PNG ×2</button>
           <button class="btn btn--ghost" id="btn-export-pdf">PDF</button>
+          <button class="btn btn--ghost" id="btn-export-options">خيارات التصدير</button>
           <button class="btn btn--ghost" id="btn-share">مشاركة</button>
           <span class="saved" id="saved-tag">محفوظ</span>
         </div>
@@ -282,6 +289,7 @@
       <div class="scanbar">
         <button class="btn btn--primary" id="btn-cam-start">تشغيل الكاميرا</button>
         <button class="btn" id="btn-cam-shot" disabled>التقاط</button>
+        <button class="btn btn--ghost" id="btn-cam-stop" disabled>إيقاف الكاميرا</button>
         <label class="btn btn--ghost">اختيار صورة<input type="file" id="input-scan-image" accept="image/*" hidden /></label>
         <span class="hint" id="scan-hint">الكاميرا تحتاج https أو localhost. على الكمبيوتر استخدم «اختيار صورة».</span>
       </div>
@@ -290,6 +298,8 @@
       <h3>قص وتصحيح</h3>
       <p class="hint">اسحب النقاط الأربع إلى أركان الصفحة، ثم اضغط «تصحيح المنظور».</p>
       <button class="btn btn--primary" id="btn-scan-apply" disabled>تصحيح المنظور</button>
+      <button class="btn btn--ghost" id="btn-scan-reset-corners" disabled>إعادة ضبط الأركان</button>
+      <button class="btn btn--ghost" id="btn-scan-recrop" disabled>تعديل القص مجددًا</button>
       <div class="enh">
         <label class="switch"><input type="checkbox" id="enh-gray" /><span>تدرّج رمادي</span></label>
         <label class="field"><span>التباين <b id="enh-contrast-val">1.00</b></span><input type="range" id="enh-contrast" min="0.5" max="2.2" step="0.05" value="1" /></label>
@@ -312,6 +322,27 @@
   <button type="button" class="credit-bar__link" id="btn-about">عن التطبيق</button>
 </footer>
 
+<dialog id="export-dialog" class="about export-dialog" aria-labelledby="export-title">
+  <h2 id="export-title">خيارات تصدير PDF</h2>
+  <p id="export-description">اختر الصفحات والجودة. تُجهّز الملفات محليًا فقط.</p>
+  <label class="field"><span>الصفحات</span>
+    <select id="export-scope"><option value="all">جميع الصفحات</option><option value="current">الصفحة الحالية</option><option value="range">نطاق صفحات</option></select>
+  </label>
+  <div id="export-range" class="row" hidden>
+    <label class="field"><span>من</span><input type="number" id="export-from" min="1" step="1" value="1"/></label>
+    <label class="field"><span>إلى</span><input type="number" id="export-to" min="1" step="1" value="1"/></label>
+  </div>
+  <label class="field"><span>الجودة</span>
+    <select id="export-scale"><option value="2">عالية — 300 DPI</option><option value="1">اقتصادية — 150 DPI</option></select>
+  </label>
+  <p id="export-status" role="status"></p>
+  <div class="export-actions">
+    <button type="button" class="btn btn--primary" id="export-prepare">تجهيز الملف</button>
+    <button type="button" class="btn btn--ghost" id="export-download" disabled>تنزيل PDF</button>
+    <button type="button" class="btn btn--ghost" id="export-share" disabled>مشاركة الملف</button>
+    <button type="button" class="btn btn--ghost" id="export-close">إغلاق</button>
+  </div>
+</dialog>
 <dialog id="about-dialog" class="about">
   <h2>توثيق</h2>
   <p>أداة عربية لتوثيق صفحات الكتب: تفتح PDF، تقص مقطعًا أو تقتبس نصه، تحرّر صفحة A4 بالغلاف واللوجو والختم، وتصدّر PNG وPDF. فيها سكانر للموبايل.</p>

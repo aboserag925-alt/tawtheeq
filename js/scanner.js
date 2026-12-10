@@ -6,56 +6,74 @@ export function createScanner() {
   let enhancedCanvas = null;
   let dragIndex = -1;
 
+  let cameraGeneration = 0;
+  const MAX_DIMENSION = 3200;
   async function startCamera(video) {
+    stopCamera(video);
+    const generation = cameraGeneration;
     if (!navigator.mediaDevices?.getUserMedia) throw new Error('camera-unsupported');
-    stream = await navigator.mediaDevices.getUserMedia({
+    const incoming = await navigator.mediaDevices.getUserMedia({
       video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1440 } },
       audio: false,
     });
+    if (generation !== cameraGeneration) {
+      incoming.getTracks().forEach(t=>t.stop());
+      return false;
+    }
+    stream = incoming;
     video.srcObject = stream;
-    await video.play().catch(() => {});
-    return true;
+    try {
+      await video.play();
+      if (generation !== cameraGeneration) return false;
+      if (!video.videoWidth || !video.videoHeight) throw Error('camera-not-ready');
+      return true;
+    } catch(err) {
+      if (generation !== cameraGeneration) return false;
+      stopCamera(video);
+      throw err;
+    }
   }
-
   function stopCamera(video) {
-    if (stream) stream.getTracks().forEach((t) => t.stop());
+    cameraGeneration++;
+    if (stream) stream.getTracks().forEach(t=>t.stop());
     stream = null;
     if (video) video.srcObject = null;
   }
-
-  function capture(video) {
-    const w = video.videoWidth || 1280;
-    const h = video.videoHeight || 960;
-    const c = document.createElement('canvas');
-    c.width = w;
-    c.height = h;
-    c.getContext('2d').drawImage(video, 0, 0, w, h);
+  function fitSource(source,w,h) {
+    if (!w || !h) throw Error('invalid-image');
+    const scale = Math.min(1,MAX_DIMENSION/Math.max(w,h));
+    const c=document.createElement('canvas');
+    c.width=Math.max(1,Math.round(w*scale));
+    c.height=Math.max(1,Math.round(h*scale));
+    const ctx=c.getContext('2d');
+    ctx.fillStyle='#fff';
+    ctx.fillRect(0,0,c.width,c.height);
+    ctx.drawImage(source,0,0,c.width,c.height);
     return c;
   }
-
-  function loadFromSource(canvas) {
-    const img = new Image();
-    img.onload = () => {
-      photo = { img, w: canvas.width, h: canvas.height };
-      corners = defaultCorners(canvas.width, canvas.height);
-      draw(canvas);
-    };
-    img.src = canvas.toDataURL('image/jpeg', 0.95);
+  function capture(video) {
+    if (!stream || video.readyState < 2) throw Error('camera-not-ready');
+    return fitSource(video,video.videoWidth,video.videoHeight);
   }
-
+  function loadFromSource(canvas) {
+    photo={img:canvas,w:canvas.width,h:canvas.height};
+    corners=defaultCorners(photo.w,photo.h);
+  }
   async function loadFile(file, canvas) {
     const url = URL.createObjectURL(file);
-    await new Promise((resolve) => {
-      const img = new Image();
-      img.onload = () => {
-        photo = { img, w: img.naturalWidth, h: img.naturalHeight };
-        corners = defaultCorners(img.naturalWidth, img.naturalHeight);
-        draw(canvas);
-        resolve();
-      };
-      img.onerror = resolve;
-      img.src = url;
-    });
+    try {
+      const img=await new Promise((resolve,reject)=>{
+        const decoded=new Image();
+        decoded.onload=()=>resolve(decoded);
+        decoded.onerror=()=>reject(Error('invalid-image'));
+        decoded.src=url;
+      });
+      loadFromSource(fitSource(img,img.naturalWidth,img.naturalHeight));
+      draw(canvas);
+    } finally { URL.revokeObjectURL(url); }
+  }
+  function resetCorners() {
+    if(photo) corners=defaultCorners(photo.w,photo.h);
   }
 
   function defaultCorners(w, h) {
@@ -118,15 +136,13 @@ export function createScanner() {
   function attachPointers(canvas) {
     const toImg = (ev) => {
       const r = canvas.getBoundingClientRect();
-      const k = photo.w / canvas.width;
-      return { x: (ev.clientX - r.left) * k, y: (ev.clientY - r.top) * k };
+      return { x: (ev.clientX - r.left) * photo.w / r.width, y: (ev.clientY - r.top) * photo.h / r.height };
     };
     canvas.addEventListener('pointerdown', (ev) => {
-      if (!photo) return;
+      if (!photo || canvas.dataset.mode === 'result') return;
       const p = toImg(ev);
-      const k = photo.w / canvas.width;
       let best = -1;
-      let bestD = 34 / k;
+      let bestD = 34 * photo.w / Math.max(1,canvas.getBoundingClientRect().width);
       corners.forEach((c, i) => {
         const d = Math.hypot(c.x - p.x, c.y - p.y);
         if (d < bestD) { bestD = d; best = i; }
@@ -138,7 +154,7 @@ export function createScanner() {
       }
     });
     canvas.addEventListener('pointermove', (ev) => {
-      if (dragIndex < 0 || !photo) return;
+      if (dragIndex < 0 || !photo || canvas.dataset.mode === 'result') return;
       const p = toImg(ev);
       corners[dragIndex] = {
         x: Math.max(0, Math.min(photo.w, p.x)),
@@ -193,12 +209,15 @@ export function createScanner() {
   function perspective() {
     if (!photo) return null;
     const [p0, p1, p2, p3] = corners;
+    const cross=(a,b,c)=>(b.x-a.x)*(c.y-b.y)-(b.y-a.y)*(c.x-b.x);
+    if(corners.some((a,i)=>cross(a,corners[(i+1)%4],corners[(i+2)%4])<=1)) return null;
     const W = Math.round(Math.max(dist(p0, p1), dist(p3, p2)));
     const H = Math.round(Math.max(dist(p0, p3), dist(p1, p2)));
     if (W < 40 || H < 40) return null;
     const src = [[0, 0], [W, 0], [W, H], [0, H]];
     const dst = [p0, p1, p2, p3].map((c) => [c.x, c.y]);
     const M = solveHomography(src, dst);
+    if (!M.every(Number.isFinite)) return null;
 
     const srcCanvas = document.createElement('canvas');
     srcCanvas.width = photo.w;
@@ -282,7 +301,7 @@ export function createScanner() {
 
   return {
     startCamera, stopCamera, capture, loadFromSource, loadFile, draw, attachPointers,
-    perspective, enhance, get corners() { return corners; },
+    perspective, enhance, resetCorners, get corners() { return corners; },
     get hasPhoto() { return !!photo; },
     set enhanced(c) { enhancedCanvas = c; },
     get enhanced() { return enhancedCanvas; },

@@ -1,5 +1,5 @@
 // يولّد أصول جوجل بلاي: أيقونات maskable، صورة العرض 1024×500، ولقطات شاشة للموبايل 1080×1920
-// التشغيل: npm start في نافذة، ثم: node scripts/build-store-assets.mjs
+// التشغيل: npm run build && npm start في نافذة، ثم: node scripts/build-store-assets.mjs
 import { chromium } from 'playwright';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';

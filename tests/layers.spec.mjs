@@ -1,0 +1,22 @@
+import {test,expect} from '@playwright/test';
+test('React layers select, reorder, duplicate and undo on desktop and mobile',async({page})=>{
+ await page.goto('/index.html');await page.waitForSelector('body[data-ready="1"]');
+ const items=page.locator('.layer-item');
+ const initial=await page.evaluate(()=>window.__tawtheeq.project.pages[0].elements.length);
+ await expect(items).toHaveCount(initial);
+ await page.locator('.layer-select').nth(1).click();
+ const selected=await page.evaluate(()=>window.__tawtheeq.editor.selectedId);
+ await page.getByRole('button',{name:'رفع الطبقة',exact:true}).click();
+ await expect(page.locator('.layer-select').first()).toHaveAttribute('aria-pressed','true');
+ expect(await page.evaluate(()=>window.__tawtheeq.editor.selectedId)).toBe(selected);
+ await page.getByRole('button',{name:'نسخ الطبقة',exact:true}).click();
+ await expect(items).toHaveCount(initial+1);
+ await page.locator('#btn-undo').click();
+ await expect(items).toHaveCount(initial);
+ await page.setViewportSize({width:390,height:844});
+ await expect(page.locator('#canvas')).toBeVisible();
+ await page.locator('.layer-content input').fill('عنوان');
+ await expect(items).toHaveCount(1);
+ await page.locator('.layer-select').first().click();
+ await expect(page.locator('#inspector')).toBeVisible();
+});

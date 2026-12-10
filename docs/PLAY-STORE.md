@@ -12,7 +12,7 @@
 | صورة العرض 1024×500 | `store/feature-graphic.png` |
 | لقطات شاشة للموبايل 1080×1920 | `store/screenshot-editor.png`، `store/screenshot-book.png` |
 | نشر تلقائي على GitHub Pages مع كل دمج في main | `.github/workflows/pages.yml` |
-| إعادة توليد الأيقونات والصور | `node scripts/build-store-assets.mjs` (مع `npm start` شغّال) |
+| إعادة توليد الأيقونات والصور | `node scripts/build-store-assets.mjs` (بعد `npm run build` ومع `npm start` شغّال) |
 
 ## الخطوات المتبقية (بالترتيب)
 

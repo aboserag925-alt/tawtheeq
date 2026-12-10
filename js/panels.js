@@ -1,5 +1,5 @@
-import { PAGE_W, PAGE_H, el, uid, createPage, createProject, toArabicDigits, saveProject, saveAll, allProjects, importProjects, validateProject, SAMPLE } from './state.js';
-import { sourceLine, bookOf } from './book.js';
+import { PAGE_W, PAGE_H, el, uid, createPage, createProject, toArabicDigits, saveProject, saveAll, allProjects, importProjects, validateProject, templatePage, saveTemplate, allTemplates, SAMPLE } from './state.js';
+import { sourceLine, bookOf, printedPage } from './book.js';
 import { createEditor, bottomLimit, overflowOf } from './editor.js';
 import { layoutText, computeBox } from './render.js';
 import { pageToPng, projectToPdf, download, shareBlob, canvasToBlob } from './export.js';
@@ -49,8 +49,8 @@ export function initApp(project) {
     stage: $('stage'),
     getPage: page,
     imageFor,
-    onChange: () => markDirty(),
-    onSelect: () => refreshInspector(),
+    onChange: (phase) => { if (phase !== 'live') markDirty(); },
+    onSelect: () => { refreshInspector(); publishLayers(); },
     onLayout: (el) => showOverflow(el),
   });
 
@@ -124,7 +124,66 @@ export function initApp(project) {
     toastTimer = setTimeout(() => { t.hidden = true; }, 2800);
   }
 
+  // Bounded in-memory undo/redo. A completed pointer drag is one edit.
+  const past = [], future = [];
+  const MAX_HISTORY = 30, MAX_CHARS = 8 * 1024 * 1024;
+  let baseline = JSON.stringify(proj);
+  let restoring = false;
+  function historyButtons() {
+    $('btn-undo').disabled = restoring || !past.length;
+    $('btn-redo').disabled = restoring || !future.length;
+  }
+  function trimHistory(stack) {
+    let chars = stack.reduce((n, item) => n + item.length, 0);
+    while (stack.length > MAX_HISTORY || chars > MAX_CHARS) chars -= stack.shift().length;
+  }
+  function resetHistory() {
+    past.length = future.length = 0;
+    baseline = JSON.stringify(proj);
+    historyButtons();
+  }
+  function captureHistory() {
+    const next = JSON.stringify(proj);
+    if (baseline === next) return;
+    past.push(baseline);
+    trimHistory(past);
+    future.length = 0;
+    baseline = next;
+    historyButtons();
+  }
+  async function restoreHistory(direction) {
+    if (restoring) return;
+    const from = direction === 'undo' ? past : future;
+    const to = direction === 'undo' ? future : past;
+    if (!from.length) return;
+    restoring = true;
+    clearTimeout(saveTimer);
+    const previous = JSON.stringify(proj);
+    const target = from.pop();
+    to.push(previous);
+    trimHistory(to);
+    historyButtons();
+    const workspace = document.querySelector('main.app');
+    if (workspace) workspace.inert = true;
+    try {
+      await setProject(JSON.parse(target), true);
+      baseline = JSON.stringify(proj);
+      const ok = await saveAll(proj);
+      $('saved-tag').textContent = ok ? 'محفوظ' : 'تعذّر الحفظ';
+      if (!ok) toast('تعذّر حفظ التعديل المستعاد');
+    } finally {
+      if (workspace) workspace.inert = false;
+      restoring = false;
+      historyButtons();
+    }
+  }
+  $('btn-undo').addEventListener('click', () => void restoreHistory('undo'));
+  $('btn-redo').addEventListener('click', () => void restoreHistory('redo'));
+  historyButtons();
+
   function markDirty() {
+    if (!restoring) captureHistory();
+    publishLayers();
     $('saved-tag').textContent = 'يُحفظ…';
     clearTimeout(saveTimer);
     saveTimer = setTimeout(async () => {
@@ -175,7 +234,48 @@ export function initApp(project) {
     syncAutoSource();
     editor.render();
     updateChrome();
+    publishLayers();
   }
+
+  // React layer panel reads a small snapshot; the existing editor owns all mutations.
+  function publishLayers() {
+    const current = page();
+    if (!current) return;
+    const items = [...current.elements].sort((a,b)=>(a.z||0)-(b.z||0)).reverse().map(e=>({
+      id:e.id, type:e.type, label: (e.type==='image' ? (proj.assets[e.asset]?.name || e.asset || '') : (e.text || '')).slice(0,90)
+    }));
+    document.dispatchEvent(new CustomEvent('tawtheeq:layers-state',{detail:{items,selectedId:editor.selectedId}}));
+  }
+  document.addEventListener('tawtheeq:layers-request', publishLayers);
+  document.addEventListener('tawtheeq:layer-action', event=>{
+    if (restoring) return;
+    const d = event.detail;
+    const current = page();
+    if (!d || !current) return;
+    const ordered = [...current.elements].sort((a,b)=>(a.z||0)-(b.z||0));
+    const i = ordered.findIndex(e=>e.id===d.id);
+    if (i<0) return;
+    if (d.action==='select') { editor.select(d.id); return; }
+    if (d.action==='up' || d.action==='down') {
+      const j = i + (d.action==='up' ? 1 : -1);
+      if (j<0 || j>=ordered.length) return;
+      [ordered[i],ordered[j]]=[ordered[j],ordered[i]];
+    } else if (d.action==='duplicate') {
+      const copy = structuredClone(ordered[i]);
+      copy.id=uid(copy.type);
+      copy.x+=24; copy.y+=24;
+      ordered.splice(i+1,0,copy);
+      d.id=copy.id;
+    } else if (d.action==='delete') {
+      ordered.splice(i,1);
+    } else return;
+    ordered.forEach((e,j)=>{e.z=j+1;});
+    current.elements=ordered;
+    editor.select(d.action==='delete' ? null : d.id);
+    renderAll();
+    refreshInspector();
+    markDirty();
+  });
 
   function updateChrome() {
     const total = proj.pages.length;
@@ -195,6 +295,12 @@ export function initApp(project) {
       strip.appendChild(b);
     });
     $('project-name').value = proj.name || '';
+    $('source-page-number').value = page()?.sourcePdfPage ?? '';
+    const locked = sourcePagesOf(page()).size > 0;
+    $('source-page-number').readOnly = locked;
+    $('source-lock-hint').hidden = !locked;
+    const printed = printedPage(proj,page()?.sourcePdfPage);
+    $('source-printed-number').textContent = printed === null ? 'رقم الصفحة المطبوع غير محدد' : 'الصفحة المطبوعة: '+toArabicDigits(printed);
   }
 
   // ---------------- inspector ----------------
@@ -456,12 +562,77 @@ export function initApp(project) {
     toast('تعذّر التصدير');
   }
 
-  $('btn-share').addEventListener('click', async () => {
+  // Preparation and sharing are separate gestures so mobile Web Share retains user activation.
+  const exportDialog = $('export-dialog');
+  let prepared = null;
+  let preparing = false;
+  function invalidateExport() {
+    prepared = null;
+    $('export-download').disabled = true;
+    $('export-share').disabled = true;
+    $('export-status').textContent = '';
+    $('export-range').hidden = $('export-scope').value !== 'range';
+  }
+  function openExport() {
+    if (preparing || exportDialog.open) return;
+    $('export-scope').value = 'all';
+    $('export-scale').value = '2';
+    $('export-from').max = $('export-to').max = proj.pages.length;
+    $('export-from').value = 1;
+    $('export-to').value = proj.pages.length;
+    invalidateExport();
+    exportDialog.showModal();
+  }
+  $('btn-share').addEventListener('click',openExport);
+  $('btn-export-options').addEventListener('click',openExport);
+  for (const id of ['export-scope','export-from','export-to','export-scale']) $(id).addEventListener('change',invalidateExport);
+  $('export-close').addEventListener('click',()=>{ if(!preparing) exportDialog.close(); });
+  exportDialog.addEventListener('cancel',e=>{ if(preparing) e.preventDefault(); });
+  exportDialog.addEventListener('close',invalidateExport);
+  $('export-prepare').addEventListener('click',async()=>{
+    if(preparing) return;
+    invalidateExport();
+    const scope=$('export-scope').value;
+    let from=1,to=proj.pages.length;
+    if(scope==='current') from=to=proj.active+1;
+    if(scope==='range') { from=Number($('export-from').value); to=Number($('export-to').value); }
+    if(!Number.isInteger(from)||!Number.isInteger(to)||from<1||to>proj.pages.length||from>to) {
+      $('export-status').textContent='نطاق الصفحات غير صالح';
+      return;
+    }
+    const scale=Number($('export-scale').value);
+    const pages=structuredClone(proj.pages.slice(from-1,to));
+    const filename=safeName()+(scope==='all'?'':'-'+from+'-'+to)+'.pdf';
+    preparing=true;
+    const controls=['export-scope','export-scale','export-from','export-to','export-prepare','export-close'];
+    controls.forEach(id=>$(id).disabled=true);
+    $('export-status').textContent='جارٍ تجهيز الملف…';
     try {
-      const blob = await projectToPdf(proj.pages, imageFor, 2, { title: proj.name });
-      const ok = await shareBlob(blob, `${safeName()}.pdf`, proj.name).catch(() => false);
-      if (!ok) { download(blob, `${safeName()}.pdf`); toast('المشاركة غير متاحة هنا — تم تنزيل الملف'); }
-    } catch (err) { console.error(err); toast('تعذّرت المشاركة'); }
+      const blob=await projectToPdf(pages,imageFor,scale,{title:proj.name});
+      prepared={blob,filename,title:proj.name};
+      $('export-download').disabled=false;
+      $('export-share').disabled=false;
+      $('export-status').textContent='الملف جاهز — '+toArabicDigits(pages.length)+' صفحة';
+    } catch(err) {
+      $('export-status').textContent='تعذّر تجهيز الملف. تحقّق من الخطوط والذاكرة.';
+      console.error(err);
+    } finally {
+      preparing=false;
+      controls.forEach(id=>$(id).disabled=false);
+    }
+  });
+  $('export-download').addEventListener('click',()=>{
+    if(prepared) download(prepared.blob,prepared.filename);
+  });
+  $('export-share').addEventListener('click',async()=>{
+    if(!prepared) return;
+    const {blob,filename,title}=prepared;
+    try {
+      const shared=await shareBlob(blob,filename,title);
+      $('export-status').textContent=shared?'تمت المشاركة':'المشاركة غير متاحة؛ يمكنك تنزيل الملف';
+    } catch(err) {
+      $('export-status').textContent=err?.name==='AbortError'?'أُلغيت المشاركة':'تعذّرت المشاركة؛ يمكنك تنزيل الملف';
+    }
   });
 
   $('project-name').addEventListener('input', (e) => { proj.name = e.target.value; markDirty(); });
@@ -525,7 +696,7 @@ export function initApp(project) {
     } catch (err) { toast('ملف مشروع غير صالح'); }
   });
 
-  async function setProject(next) {
+  async function setProject(next, preserveHistory = false) {
     editor.select(null);
     Object.keys(proj).forEach(k => delete proj[k]);
     Object.assign(proj, next);
@@ -536,9 +707,89 @@ export function initApp(project) {
     refreshInspector();
     refreshProjectList();
     $('saved-tag').textContent = 'محفوظ';
+    if (!preserveHistory) resetHistory();
   }
 
+  // Bridge for the React local-project library; the editor owns persistence.
+  document.addEventListener('tawtheeq:open-project', async (event) => {
+    const detail = event.detail;
+    if (!detail || typeof detail.resolve !== 'function') return;
+    try {
+      const next = validateProject(detail.project);
+      clearTimeout(saveTimer);
+      if (!await saveAll(proj)) throw new Error('save-failed');
+      if (next.id !== proj.id) {
+        if (!await saveAll(next)) throw new Error('save-failed');
+        await setProject(next);
+      }
+      detail.resolve(true);
+    } catch { detail.resolve(false); }
+  });
+
+  // React templates and project creation use the same editor and persistence.
+  document.addEventListener('tawtheeq:template', async (event) => {
+    const d = event.detail;
+    if (!d || typeof d.resolve !== 'function') return;
+    try {
+      if (restoring) throw Error('busy');
+      if (d.action === 'save') {
+        await saveTemplate(d.name, page());
+      } else if (d.action === 'apply') {
+        const next = templatePage(d.page);
+        proj.pages.push(next);
+        gotoPage(proj.pages.length - 1);
+        markDirty();
+      } else if (d.action === 'new') {
+        clearTimeout(saveTimer);
+        if (!await saveAll(proj)) throw Error('save-failed');
+        const next = createProject();
+        if (!await saveAll(next)) throw Error('save-failed');
+        await setProject(next);
+      } else throw Error('unknown-action');
+      d.resolve(true);
+    } catch { d.resolve(false); }
+  });
+
+  function sourcePagesOf(target) {
+    const found=new Set();
+    for (const element of target?.elements || []) {
+      const origins=[element.origin,proj.assets[element.asset]?.origin,proj.assets[element.origin?.assetId]?.origin];
+      for(const origin of origins) if(Number.isInteger(origin?.pdfPage) && origin.pdfPage>0) found.add(origin.pdfPage);
+    }
+    return found;
+  }
+  $('source-page-number').addEventListener('change',()=>{
+    if(sourcePagesOf(page()).size) {
+      $('source-page-number').value=page().sourcePdfPage??'';
+      return toast('رقم المصدر مرتبط بالمقتطف الأصلي');
+    }
+    const raw=$('source-page-number').value;
+    const n=Number(raw);
+    page().sourcePdfPage=raw && Number.isInteger(n) && n>0 ? n : null;
+    renderAll();markDirty();
+  });
+
   // ---------------- source: PDF & images ----------------
+  let visibleSource=null;
+  let extractedSource=null;
+  let renderQueue=Promise.resolve();
+  let sourceEpoch=0;
+  function clearExtraction(){ extractedSource=null; $('page-text-panel').hidden=true; $('page-text-area').value=''; }
+  function attachSource(target,origin){
+    if(!origin?.pdfPage) return true;
+    if(origin.fingerprint && proj.pdfSource?.fingerprint && proj.pdfSource.fingerprint!==origin.fingerprint) {
+      toast('هذا PDF من كتاب مختلف — أنشئ مشروعًا جديدًا له');
+      return false;
+    }
+    const existing=sourcePagesOf(target);
+    if((target.sourcePdfPage && target.sourcePdfPage!==origin.pdfPage) || [...existing].some(n=>n!==origin.pdfPage)) {
+      toast('المقتطف من صفحة أخرى — أضف صفحة توثيق جديدة');
+      return false;
+    }
+    if(origin.fingerprint && !proj.pdfSource) proj.pdfSource={fingerprint:origin.fingerprint,name:origin.name};
+    if(!target.sourcePdfPage) target.sourcePdfPage=origin.pdfPage;
+    return true;
+  }
   let sourceKind = null; // 'pdf' | 'image'
   const sourceOpen = () => !$('viewer-inner').hidden && $('pdf-canvas').width > 0;
   // PDF: نعيد رسم المنطقة بدقة عالية. صورة الصفحة معروضة بدقتها الأصلية أصلًا.
@@ -554,7 +805,12 @@ export function initApp(project) {
     e.target.value = '';
     if (!file) return;
     try {
+      const epoch=++sourceEpoch;
+      visibleSource=null; clearExtraction();
+      await renderQueue.catch(()=>{});
+      if(epoch!==sourceEpoch) return;
       await pdfdoc.openPdf(file);
+      if(epoch!==sourceEpoch) return;
       sourceKind = 'pdf';
       $('viewer-hint').hidden = true;
       $('viewer-inner').hidden = false;
@@ -575,9 +831,14 @@ export function initApp(project) {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
+    const epoch=++sourceEpoch;
+    visibleSource=null;clearExtraction();
+    await renderQueue.catch(()=>{});
+    if(epoch!==sourceEpoch) return;
     const src = await fileToDataUrl(file);
     const img = new Image();
     img.onload = () => {
+      if(epoch!==sourceEpoch) return;
       const canvas = $('pdf-canvas');
       canvas.width = img.naturalWidth;
       canvas.height = img.naturalHeight;
@@ -589,14 +850,23 @@ export function initApp(project) {
       $('viewer-hint').hidden = true;
       $('viewer-inner').hidden = false;
       $('pdf-pageinfo').textContent = 'صورة صفحة';
+      visibleSource={kind:'image',name:file.name,pdfPage:null};
     };
     img.src = src;
   });
 
   async function renderSource() {
     if (!pdfdoc.doc.pdf) return;
-    $('pdf-pageinfo').textContent = `صفحة ${toArabicDigits(pdfdoc.doc.page)} من ${toArabicDigits(pdfdoc.doc.numPages)}`;
-    await pdfdoc.renderPdfPage({ canvas: $('pdf-canvas'), textLayer: $('text-layer') });
+    const epoch=++sourceEpoch;
+    visibleSource=null;clearExtraction();
+    const source={kind:'pdf',name:pdfdoc.doc.name,pdfPage:pdfdoc.doc.page,fingerprint:pdfdoc.doc.fingerprint};
+    renderQueue=renderQueue.catch(()=>{}).then(async()=>{
+      if(epoch!==sourceEpoch) return;
+      $('pdf-pageinfo').textContent = 'صفحة '+toArabicDigits(source.pdfPage)+' من '+toArabicDigits(pdfdoc.doc.numPages);
+      await pdfdoc.renderPdfPage({canvas:$('pdf-canvas'),textLayer:$('text-layer')});
+      if(epoch===sourceEpoch) visibleSource=source;
+    });
+    await renderQueue;
   }
 
   $('pdf-prev').addEventListener('click', async () => {
@@ -628,7 +898,7 @@ export function initApp(project) {
 
   const inner = $('viewer-inner');
   inner.addEventListener('pointerdown', (e) => {
-    if (!cropMode()) return;
+    if (!cropMode() || !visibleSource) return;
     const r = $('pdf-canvas').getBoundingClientRect();
     cropStart = { x: e.clientX - r.left, y: e.clientY - r.top };
     const rect = $('crop-rect');
@@ -672,7 +942,8 @@ export function initApp(project) {
     const dataUrl = await cropSource(box);
     if (!dataUrl) return toast('المقطع صغير جدًا');
     const id = `clip-${uid('c').split('-')[1]}`;
-    proj.assets[id] = { src: dataUrl, name: 'مقطع' };
+    if(!visibleSource) return;
+    proj.assets[id] = { src: dataUrl, name: 'مقطع', origin: structuredClone(visibleSource) };
     await loadAsset(id);
     renderClips();
     markDirty();
@@ -681,7 +952,7 @@ export function initApp(project) {
 
   $('btn-whole-page').addEventListener('click', async () => {
     const canvas = $('pdf-canvas');
-    if (!sourceOpen()) return toast('افتح صفحة أولًا');
+    if (!visibleSource || !sourceOpen()) return toast('افتح صفحة أولًا');
     const dataUrl = await cropSource({
       x: 0, y: 0,
       w: parseFloat(canvas.style.width) || canvas.width,
@@ -689,7 +960,8 @@ export function initApp(project) {
     });
     if (!dataUrl) return toast('تعذّر نسخ الصفحة');
     const id = `clip-${uid('c').split('-')[1]}`;
-    proj.assets[id] = { src: dataUrl, name: 'صفحة' };
+    if(!attachSource(page(),visibleSource)) return;
+    proj.assets[id] = { src: dataUrl, name: 'صفحة', origin: structuredClone(visibleSource) };
     await loadAsset(id);
     addImageElement(id, { x: MARGIN, y: 168, w: PAGE_W - MARGIN * 2, h: 1200 });
     markDirty();
@@ -697,8 +969,12 @@ export function initApp(project) {
   });
 
   $('btn-page-text').addEventListener('click', async () => {
-    if (!pdfdoc.doc.pdf) return toast('افتح كتابًا أولًا');
-    const text = await pdfdoc.extractPageText();
+    if (visibleSource?.kind!=='pdf') return toast('افتح كتابًا أولًا');
+    const source=structuredClone(visibleSource);
+    const epoch=sourceEpoch;
+    const text = await pdfdoc.extractPageText(source.pdfPage);
+    if(epoch!==sourceEpoch) return;
+    extractedSource={...source,text:text.trim()};
     $('page-text-panel').hidden = false;
     $('page-text-area').value = text || '';
     if (!text) toast('هذه الصفحة بلا نص قابل للاستخراج (صورة)');
@@ -706,9 +982,11 @@ export function initApp(project) {
 
   $('btn-use-text').addEventListener('click', () => {
     const text = $('page-text-area').value.trim();
-    if (!text) return toast('لا يوجد نص');
+    if (!text || !extractedSource) return toast('لا يوجد نص');
     const node = ADD.quote();
     node.text = text;
+    node.origin=structuredClone(extractedSource);
+    if(!attachSource(page(),node.origin)) return;
     node.z = Math.max(0, ...page().elements.map((e) => e.z ?? 0)) + 1;
     page().elements.push(node);
     editor.select(node.id);
@@ -737,15 +1015,18 @@ export function initApp(project) {
       img.alt = 'مقطع';
       const bar = document.createElement('div');
       bar.className = 'clip__bar';
+      if(a.origin?.pdfPage){ const meta=document.createElement('p');meta.className='hint';meta.textContent=a.origin.name+' — PDF '+toArabicDigits(a.origin.pdfPage);card.append(meta); }
       const addBtn = document.createElement('button');
       addBtn.textContent = 'أضف للصفحة';
-      addBtn.addEventListener('click', () => addImageElement(id));
+      addBtn.addEventListener('click', () => { if(attachSource(page(),a.origin)) addImageElement(id); });
       const quoteBtn = document.createElement('button');
       quoteBtn.textContent = 'اقتباس + صورة الأصل';
       quoteBtn.addEventListener('click', () => addQuoteWithSource(id));
       const delBtn = document.createElement('button');
       delBtn.textContent = 'حذف';
       delBtn.addEventListener('click', () => {
+        const referenced=proj.pages.some(p=>p.elements.some(e=>e.asset===id || e.origin?.assetId===id));
+        if(referenced) return toast('المقتطف مستخدم في صفحة توثيق — احذف عناصره أولًا');
         delete proj.assets[id];
         imgCache.delete(id);
         renderClips();
@@ -762,7 +1043,7 @@ export function initApp(project) {
   function syncAutoSource() {
     for (const p of proj.pages) {
       for (const e of p.elements) {
-        if (e.sourceAuto) e.text = sourceLine(proj, p.sourcePdfPage ?? 0);
+        if (e.sourceAuto) e.text = sourceLine(proj, p.sourcePdfPage);
       }
     }
   }
@@ -814,7 +1095,8 @@ export function initApp(project) {
       lineHeight: 1.7,
       z: 2,
     });
-    quote.origin = { assetId, text: '', pdfPage: p.sourcePdfPage ?? 0 };
+    quote.origin = { ...structuredClone(proj.assets[assetId]?.origin || {}), assetId, text: '' };
+    if(!attachSource(p,quote.origin)) return;
     p.elements.push(img, quote);
     editor.select(quote.id);
     renderAll();
@@ -825,12 +1107,17 @@ export function initApp(project) {
 
   // ---------------- نسخة احتياطية لكل المشاريع ----------------
   $('btn-backup-export')?.addEventListener('click', async () => {
-    const projects = await allProjects();
-    const others = projects.filter((p) => p.id !== proj.id);
-    const payload = { app: 'tawtheeq', version: 2, exportedAt: new Date().toISOString(), current: proj, projects: others };
-    const blob = new Blob([JSON.stringify(payload)], { type: 'application/json' });
-    download(blob, `tawtheeq-backup-${new Date().toISOString().slice(0, 10)}.json`);
-    toast(`تم تصدير نسخة احتياطية (${toArabicDigits(others.length + 1)} مشروع)`);
+    try {
+      const current = structuredClone(proj);
+      const [projects, templates] = await Promise.all([allProjects({strict:true}), allTemplates()]);
+      const others = projects.filter((p) => p.id !== current.id);
+      const payload = { app: 'tawtheeq', version: 3, exportedAt: new Date().toISOString(), current, projects: others, templates };
+      const blob = new Blob([JSON.stringify(payload)], { type: 'application/json' });
+      download(blob, `tawtheeq-backup-${new Date().toISOString().slice(0, 10)}.json`);
+      toast(`تم تصدير ${toArabicDigits(others.length + 1)} مشروع و${toArabicDigits(templates.length)} قالب`);
+    } catch (err) {
+      toast('تعذّر إنشاء نسخة احتياطية كاملة');
+    }
   });
   $('btn-backup-import')?.addEventListener('click', () => $('input-backup')?.click());
   $('input-backup')?.addEventListener('change', async (e) => {
@@ -841,9 +1128,9 @@ export function initApp(project) {
       const payload = JSON.parse(await file.text());
       clearTimeout(saveTimer);
       if (!await saveAll(proj)) throw new Error('save-failed');
-      const { saved, first } = await importProjects(payload);
-      if (!saved) return toast('الملف لا يحتوي مشاريع');
-      toast(`تم استيراد ${toArabicDigits(saved)} مشروع`);
+      const { saved, first, templatesSaved } = await importProjects(payload);
+      if (!saved && !templatesSaved) return toast('الملف لا يحتوي مشاريع أو قوالب');
+      toast(`تم استيراد ${toArabicDigits(saved)} مشروع و${toArabicDigits(templatesSaved)} قالب`);
       if (first) await setProject(first);
     } catch (err) {
       console.error(err);
@@ -855,49 +1142,84 @@ export function initApp(project) {
   const scanner = createScanner();
   scanner.attachPointers($('scan-crop'));
 
+  let cameraRequest=0;
+  function stopCameraUI() {
+    cameraRequest++;
+    scanner.stopCamera($('scan-video'));
+    $('scan-video').style.display='none';
+    $('btn-cam-start').disabled=false;
+    $('btn-cam-shot').disabled=true;
+    $('btn-cam-stop').disabled=true;
+    $('scan-hint').textContent='الكاميرا متوقفة — يمكنك اختيار صورة من الجهاز';
+  }
   $('btn-cam-start').addEventListener('click', async () => {
+    const request=++cameraRequest;
+    $('btn-cam-start').disabled=true;
+    $('btn-cam-stop').disabled=false;
+    $('scan-hint').textContent='جارٍ طلب إذن الكاميرا…';
     try {
-      await scanner.startCamera($('scan-video'));
-      $('btn-cam-shot').disabled = false;
-      $('scan-video').style.display = 'block';
-      $('scancanvaswrap').hidden = true;
-      toast('الكاميرا تعمل');
-    } catch (err) {
+      const ok=await scanner.startCamera($('scan-video'));
+      if(request!==cameraRequest) return;
+      if(!ok) { stopCameraUI(); return; }
+      $('btn-cam-shot').disabled=false;
+      $('scan-video').style.display='block';
+      $('scancanvaswrap').hidden=true;
+      $('scan-hint').textContent='الكاميرا تعمل — وجّهها نحو الصفحة';
+    } catch(err) {
       console.error(err);
-      toast('تعذّر تشغيل الكاميرا — استخدم «اختيار صورة»');
+      if(request!==cameraRequest) return;
+      stopCameraUI();
+      toast('تعذّر تشغيل الكاميرا — تحقّق من الإذن أو اختر صورة');
     }
   });
+  $('btn-cam-stop').addEventListener('click',stopCameraUI);
+  document.querySelectorAll('.tab:not([data-tab="scanner"])').forEach(tab=>tab.addEventListener('click',stopCameraUI));
+  document.addEventListener('visibilitychange',()=>{if(document.hidden) stopCameraUI();});
+  window.addEventListener('pagehide',stopCameraUI);
 
-  $('btn-cam-shot').addEventListener('click', () => {
-    const canvas = scanner.capture($('scan-video'));
-    scanner.loadFromSource(canvas);
-    showScanCanvas();
+  $('btn-cam-shot').addEventListener('click',()=>{
+    try {
+      scanner.loadFromSource(scanner.capture($('scan-video')));
+      showScanCanvas();
+    } catch { toast('الصورة غير جاهزة بعد'); }
   });
-
-  $('input-scan-image').addEventListener('change', async (e) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file) return;
-    await scanner.loadFile(file, $('scan-crop'));
-    showScanCanvas();
+  $('input-scan-image').addEventListener('change',async(e)=>{
+    const file=e.target.files?.[0];
+    e.target.value='';
+    if(!file) return;
+    stopCameraUI();
+    try {
+      await scanner.loadFile(file,$('scan-crop'));
+      showScanCanvas();
+    } catch { toast('تعذّر قراءة الصورة'); }
   });
 
   function showScanCanvas() {
-    $('scancanvaswrap').hidden = false;
-    $('scan-video').style.display = 'none';
-    scanner.stopCamera($('scan-video'));
-    $('btn-cam-shot').disabled = true;
-    $('btn-scan-apply').disabled = false;
-    scanMode = 'crop';
-    scanBase = null;
+    stopCameraUI();
+    $('scancanvaswrap').hidden=false;
+    $('btn-scan-apply').disabled=false;
+    $('btn-scan-recrop').disabled=true;
+    $('btn-scan-reset-corners').disabled=false;
+    scanMode='crop';
+    scanBase=null;
+    $('scan-crop').dataset.mode='crop';
     scanner.draw($('scan-crop'));
   }
+  $('btn-scan-recrop').addEventListener('click',showScanCanvas);
+  $('btn-scan-reset-corners').addEventListener('click',()=>{
+    scanner.resetCorners();
+    scanner.draw($('scan-crop'));
+  });
 
   $('btn-scan-apply').addEventListener('click', () => {
     const out = scanner.perspective();
-    if (!out) return toast('حدّد الأركان الأربعة أولًا');
+    if (!out) return toast('رتّب الأركان الأربعة دون تقاطع');
     scanBase = out;
     scanMode = 'result';
+    $('scan-crop').dataset.mode='result';
+    $('btn-scan-recrop').disabled=false;
+    $('btn-scan-reset-corners').disabled=true;
+    $('btn-scan-apply').disabled=true;
     applyEnhance();
     toast('تم تصحيح المنظور');
   });
@@ -987,6 +1309,12 @@ export function initApp(project) {
     // الاختصارات تعمل فقط والتركيز على الصفحة، لا على زر أو حقل أو نافذة
     if (e.target.closest?.('input, textarea, select, button, a, label, summary, dialog, [contenteditable]')) return;
     if (!$('panel-editor').classList.contains('is-active')) return;
+    if (document.querySelector('dialog[open]') || restoring) return;
+    if ((e.ctrlKey || e.metaKey) && ['z','y'].includes(e.key.toLowerCase())) {
+      e.preventDefault();
+      void restoreHistory(e.key.toLowerCase() === 'y' || e.shiftKey ? 'redo' : 'undo');
+      return;
+    }
     const sel = editor.selected;
     if (!sel) return;
     if (e.key === 'Escape') { editor.select(null); refreshInspector(); return; }
