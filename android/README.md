@@ -7,7 +7,7 @@
 | --- | --- |
 | اسم الحزمة | `io.github.aboserag925_alt.tawtheeq` (مينفعش يتغير بعد أول رفع) |
 | targetSdk / minSdk | 36 / 24 |
-| الإصدار | `versionCode 2` · `versionName 1.0.1` |
+| الإصدار | `versionCode 3` · `versionName 1.0.2` |
 
 ## البناء على جهازك (JDK 17 + Android SDK)
 
