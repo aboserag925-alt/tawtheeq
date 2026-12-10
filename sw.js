@@ -1,5 +1,5 @@
 // Versioned, complete offline cache. Bump VERSION when changing application assets.
-const VERSION = 'v8-ux';
+const VERSION = 'v9-play';
 const PREFIX = 'tawtheeq:' + self.registration.scope + ':';
 const CACHE = PREFIX + VERSION;
 const FILES = [
@@ -14,6 +14,8 @@ const FILES = [
   "fonts/pdf/cairo-700.ttf",
   "icons/icon-192.png",
   "icons/icon-512.png",
+  "icons/icon-maskable-192.png",
+  "icons/icon-maskable-512.png",
   "index.html",
   "js/book.js",
   "js/editor.js",
@@ -28,6 +30,7 @@ const FILES = [
   "js/state.js",
   "js/textpdf.js",
   "manifest.webmanifest",
+  "privacy.html",
   "vendor/harfbuzzjs/harfbuzz-subset.wasm",
   "vendor/harfbuzzjs/harfbuzz.js",
   "vendor/harfbuzzjs/harfbuzz.wasm",
