@@ -139,12 +139,67 @@ test.describe('الوضع المبسّط', () => {
 
     await page.click('#s-next');
     await expect(page.locator('#s-step-3')).toBeVisible();
-    await expect(page.locator('#s-again')).toBeHidden();
+    await expect(page.locator('#s-count')).toBeHidden();
     await Promise.all([page.waitForEvent('download'), page.click('#s-export')]);
-    await expect(page.locator('#s-again')).toBeVisible();
     await page.click('#s-again');
     await expect(page.locator('#s-step-2')).toBeVisible();
     await expect(page.locator('#s-rect')).toBeHidden();
+  });
+
+  test('أكثر من مقطع في وثيقة واحدة، وكل مقطع تحته سطر مصدره', async ({ page }) => {
+    await open(page);
+    await page.setInputFiles('#s-file', fixture('sample-book-2.pdf'));
+    await expect(page.locator('#s-view')).toHaveAttribute('data-ready', '1');
+    // ثلاثة مقاطع كبيرة من صفحتين: لازم تتوزع على أكثر من صفحة
+    const spans = [[0.05, 0.05, 0.95, 0.6], [0.05, 0.3, 0.95, 0.9], [0.1, 0.1, 0.9, 0.3]];
+    for (let i = 0; i < spans.length; i++) {
+      if (i === 1) await page.click('#s-next-page');
+      const [x0, y0, x1, y1] = spans[i];
+      await dragRect(page, [x0, y0], [x1, y1]);
+      await page.click('#s-next');
+      await expect(page.locator('#s-step-3')).toBeVisible();
+      if (i < spans.length - 1) {
+        await page.click('#s-again');
+        await expect(page.locator('#s-step-2')).toBeVisible();
+      }
+    }
+    await expect(page.locator('#s-count')).toContainText('٣ مقاطع');
+    const texts = await page.evaluate(() => globalThis.__tawtheeqSimple.state.pages.flatMap((p) => p.elements.filter((e) => e.type === 'text').map((e) => e.text)));
+    expect(texts).toEqual(['المصدر: «sample book 2»، ص١', 'المصدر: «sample book 2»، ص٢', 'المصدر: «sample book 2»، ص٢']);
+    const nPages = await page.locator('#s-preview canvas').count();
+    expect(nPages).toBeGreaterThan(1);
+
+    // تغيير اسم الكتاب يطبَّق على كل مقاطعه
+    await page.fill('#s-title', 'أدب الطلب');
+    await page.press('#s-title', 'Enter');
+    const renamed = await page.evaluate(() => globalThis.__tawtheeqSimple.state.pages.flatMap((p) => p.elements.filter((e) => e.type === 'text').map((e) => e.text)));
+    expect(renamed.every((t) => t.includes('«أدب الطلب»'))).toBe(true);
+
+    const [download] = await Promise.all([page.waitForEvent('download'), page.click('#s-export')]);
+    const pdf = fs.readFileSync(await download.path()).toString('latin1');
+    expect((pdf.match(/\/Type\s*\/Page\b/g) || []).length).toBe(nPages);
+
+    // وثيقة جديدة: المقطع الحالي وحده
+    await page.click('#s-new-doc');
+    await expect(page.locator('#s-count')).toBeHidden();
+    await expect(page.locator('#s-preview canvas')).toHaveCount(1);
+  });
+
+  test('لفّ صورة الكاميرا ربع دورة', async ({ page }) => {
+    await open(page);
+    await page.setInputFiles('#s-file', fixture('page-photo.jpg'));
+    await expect(page.locator('#s-view')).toHaveAttribute('data-ready', '1');
+    const size = () => page.evaluate(() => { const b = globalThis.__tawtheeqSimple.state.bitmap; return [b.width, b.height]; });
+    const [w, h] = await size();
+    await dragRect(page, [0.1, 0.1], [0.5, 0.5]);
+    await page.click('#s-rotate');
+    expect(await size()).toEqual([h, w]);
+    await expect(page.locator('#s-rect')).toBeHidden();
+    await page.click('#s-whole');
+    await page.click('#s-next');
+    await expect(page.locator('#s-step-3')).toBeVisible();
+    const img = await page.evaluate(() => { const i = globalThis.__tawtheeqSimple.state.current.img; return [i.naturalWidth, i.naturalHeight]; });
+    expect(img[0] / img[1]).toBeCloseTo(h / w, 1);
   });
 
   test('التطبيق يتذكّر آخر كتاب وصفحة بعد إغلاقه', async ({ page }) => {

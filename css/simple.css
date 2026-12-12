@@ -173,8 +173,17 @@ html[data-mode="simple"] body { overscroll-behavior: auto; }
 .sview__handle[data-corner="sw"] { top: 100%; left: 0; cursor: nesw-resize; }
 .sview__handle[data-corner="se"] { top: 100%; left: 100%; }
 
-/* ---------- الخطوة ٣: معاينة الوثيقة ---------- */
-.spreview { flex: 1; width: 100%; min-height: 240px; display: flex; align-items: center; justify-content: center; }
+.srow { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 22px; }
+
+/* ---------- الخطوة ٣: معاينة الوثيقة (صفحة أو أكثر جنب بعض) ---------- */
+.spreview {
+  flex: 1; width: 100%; min-height: 240px; display: flex; align-items: center; justify-content: center;
+  gap: 12px; overflow-x: auto; padding: 4px;
+}
+.spreview[data-pages]:not([data-pages="1"]) { justify-content: flex-start; scroll-snap-type: x mandatory; }
+.spreview[data-pages]:not([data-pages="1"]) canvas { scroll-snap-align: center; flex: none; max-width: 78%; }
+.sstep__count { margin: 0; font-size: 18px; color: var(--gold-soft); font-weight: 700; }
+.sstep__count[hidden] { display: none; }
 .spreview canvas {
   display: block; height: auto; width: auto;
   max-width: min(100%, 420px); max-height: 52vh; max-height: 52dvh;
@@ -191,6 +200,11 @@ html[data-mode="simple"] body { overscroll-behavior: auto; }
   .sstep h1 { font-size: 29px; }
   .sstep__say { font-size: 18px; }
   .sview { min-height: 260px; }
+  /* وقت تعليم المقطع: نخفي الهوية فتكبر الصفحة */
+  .simple[data-step="2"] .simple__top { display: none; }
+  .simple[data-step="2"] .simple__steps { margin-top: 2px; }
+  .simple[data-step="2"] .sstep h1 { font-size: 24px; }
+  .simple[data-step="2"] .sstep { gap: 8px; }
 }
 
 /* شاشات اللابتوب القصيرة: نضغط المسافات حتى يظهر الزر بدون تمرير */

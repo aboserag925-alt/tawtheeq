@@ -104,7 +104,11 @@ export function initSimple({ onAdvanced } = {}) {
     rect: null,       // بنسب من 0 إلى 1 من الصفحة المعروضة
     renderTask: null,
     page: null,       // صفحة A4 الناتجة
-    cropImg: null,
+    items: [],        // مقاطع سابقة في نفس الوثيقة
+    current: null,    // المقطع الحالي (صورته، الكتاب، الصفحة)
+    pages: null,
+    book: 0,          // رقم الكتاب المفتوح (لتعديل اسمه في كل مقاطعه)
+    rot: 0,           // لفّ صفحة الـPDF بالدرجات
     blob: null,
     preparing: null,
     filename: '',
@@ -228,6 +232,8 @@ export function initSimple({ onAdvanced } = {}) {
         return;
       }
       S.name = resume ? (resume.title || cleanName(resume.name)) : cleanName(file.name);
+      S.book = ticket;
+      S.rot = 0;
       if (resume && S.kind === 'pdf') S.pageNum = Math.max(1, Math.min(S.numPages, Number(resume.pageNum) || 1));
       S.rect = null;
       say('s-open-status', '');
@@ -289,10 +295,12 @@ export function initSimple({ onAdvanced } = {}) {
   $('s-page-input').addEventListener('change', (e) => goPage(Number(fromArabicDigits(e.target.value))));
   $('s-page-input').addEventListener('keydown', (e) => { if (e.key === 'Enter') e.target.blur(); });
 
+  const pdfRotation = (page) => ((page.rotate || 0) + S.rot) % 360;
+
   async function sourceSize() {
     if (S.kind === 'pdf') {
       const page = await S.pdf.getPage(S.pageNum);
-      const vp = page.getViewport({ scale: 1 });
+      const vp = page.getViewport({ scale: 1, rotation: pdfRotation(page) });
       return { w: vp.width, h: vp.height, page };
     }
     return { w: S.bitmap.width, h: S.bitmap.height };
@@ -321,7 +329,7 @@ export function initSimple({ onAdvanced } = {}) {
     ctx.fillStyle = '#fff';
     ctx.fillRect(0, 0, canvas.width, canvas.height);
     if (S.kind === 'pdf') {
-      const task = src.page.render({ canvasContext: ctx, viewport: src.page.getViewport({ scale: k * dpr }) });
+      const task = src.page.render({ canvasContext: ctx, viewport: src.page.getViewport({ scale: k * dpr, rotation: pdfRotation(src.page) }) });
       S.renderTask = task;
       try { await task.promise; } catch (err) { if (err && err.name !== 'RenderingCancelledException') console.warn(err); }
       if (S.renderTask === task) S.renderTask = null;
@@ -399,6 +407,28 @@ export function initSimple({ onAdvanced } = {}) {
   inner.addEventListener('pointerup', endDrag);
   inner.addEventListener('pointercancel', endDrag);
 
+  // صورة الكاميرا طالعة بالعرض أو مقلوبة: لفّة ربع دورة مع كل ضغطة
+  $('s-rotate').addEventListener('click', async () => {
+    if (S.kind === 'pdf') {
+      S.rot = (S.rot + 90) % 360;
+    } else if (S.bitmap) {
+      const src = S.bitmap;
+      const c = document.createElement('canvas');
+      c.width = src.height;
+      c.height = src.width;
+      const ctx = c.getContext('2d');
+      ctx.translate(c.width, 0);
+      ctx.rotate(Math.PI / 2);
+      ctx.drawImage(src, 0, 0);
+      if (typeof src.close === 'function') src.close();
+      S.bitmap = c;
+    } else return;
+    S.rect = null;
+    updateRect();
+    resetExport();
+    await drawView();
+  });
+
   $('s-whole').addEventListener('click', () => {
     S.rect = { x: 0, y: 0, w: 1, h: 1 };
     updateRect();
@@ -430,7 +460,8 @@ export function initSimple({ onAdvanced } = {}) {
     const r = S.rect;
     if (S.kind === 'pdf') {
       const page = await S.pdf.getPage(S.pageNum);
-      const base = page.getViewport({ scale: 1 });
+      const rotation = pdfRotation(page);
+      const base = page.getViewport({ scale: 1, rotation });
       const x = r.x * base.width;
       const y = r.y * base.height;
       const w = r.w * base.width;
@@ -444,7 +475,7 @@ export function initSimple({ onAdvanced } = {}) {
       const ctx = out.getContext('2d');
       ctx.fillStyle = '#fff';
       ctx.fillRect(0, 0, out.width, out.height);
-      await page.render({ canvasContext: ctx, viewport: page.getViewport({ scale, offsetX: -x * scale, offsetY: -y * scale }) }).promise;
+      await page.render({ canvasContext: ctx, viewport: page.getViewport({ scale, rotation, offsetX: -x * scale, offsetY: -y * scale }) }).promise;
       return out.toDataURL('image/jpeg', 0.92);
     }
     const bw = S.bitmap.width;
@@ -464,47 +495,82 @@ export function initSimple({ onAdvanced } = {}) {
     return out.toDataURL('image/jpeg', 0.92);
   }
 
-  // صفحة A4 بيضاء: المقطع في الأعلى بعرض الصفحة، وتحته سطر المصدر برقم الصفحة (للكتب)
-  function a4Page(img) {
-    const PAD = 72;
-    const withSource = S.kind === 'pdf';
-    const maxW = PAGE_W - PAD * 2;
-    const maxH = PAGE_H - PAD * 2 - (withSource ? 110 : 0);
-    const ratio = img.naturalWidth / img.naturalHeight || 1;
-    let w = maxW;
-    let h = w / ratio;
-    if (h > maxH) { h = maxH; w = h * ratio; }
-    const elements = [
-      el('image', { asset: 'simple-crop', x: Math.round((PAGE_W - w) / 2), y: PAD, w: Math.round(w), h: Math.round(h), fit: 'contain', z: 2 }),
-    ];
-    if (withSource) {
-      const title = S.name ? `«${S.name}»` : 'الكتاب';
-      elements.push(el('line', { x: PAD, y: PAGE_H - PAD - 74, w: maxW, h: 2, color: '#c9a227', z: 1 }));
-      elements.push(el('text', {
-        x: PAD, y: PAGE_H - PAD - 60, w: maxW, h: 56,
-        text: `المصدر: ${title}، ص${toArabicDigits(S.pageNum)}`,
-        size: 28, align: 'center', lineHeight: 1.6, padding: 0, color: '#333333', z: 2,
-      }));
-    }
-    return { id: 'simple-page', sourcePdfPage: withSource ? S.pageNum : null, bg: '#FFFFFF', elements };
+  // ---------- الوثيقة: مقطع أو أكثر، تحت كل مقطع سطر مصدره ----------
+  // S.items: المقاطع التي أُضيفت للوثيقة قبل المقطع الحالي (S.current)
+  const PAD = 72;
+  const GAP = 44;
+  const SRC_H = 56;
+
+  function sourceText(item) {
+    const title = item.title ? `«${item.title}»` : 'الكتاب';
+    return `المصدر: ${title}، ص${toArabicDigits(item.pageNum)}`;
   }
 
-  const imageFor = (id) => (id === 'simple-crop' ? S.cropImg : null);
+  // ترصّ المقاطع من أعلى الصفحة لأسفل، وتبدأ صفحة جديدة لما المقطع ما يكفيش
+  function layoutPages(items) {
+    const maxW = PAGE_W - PAD * 2;
+    const pages = [];
+    let elements = null;
+    let y = 0;
+    let firstPdfPage = null;
+    const flush = () => {
+      if (elements && elements.length) pages.push({ id: `simple-page-${pages.length + 1}`, sourcePdfPage: firstPdfPage, bg: '#FFFFFF', elements });
+      elements = [];
+      y = PAD;
+      firstPdfPage = null;
+    };
+    flush();
+    items.forEach((item, i) => {
+      const withSource = item.kind === 'pdf';
+      const extra = withSource ? SRC_H + 14 : 0;
+      const ratio = item.img.naturalWidth / item.img.naturalHeight || 1;
+      const fullH = PAGE_H - PAD * 2 - extra;
+      let w = maxW;
+      let h = w / ratio;
+      if (h > fullH) { h = fullH; w = h * ratio; }
+      if (elements.length && y + h + extra > PAGE_H - PAD) flush();
+      if (elements.length) {
+        elements.push(el('line', { x: PAD + maxW / 4, y: y - GAP / 2 - 1, w: maxW / 2, h: 2, color: '#c9a227', z: 1 }));
+      }
+      elements.push(el('image', { asset: `simple-crop-${i}`, x: Math.round((PAGE_W - w) / 2), y: Math.round(y), w: Math.round(w), h: Math.round(h), fit: 'contain', z: 2 }));
+      y += h;
+      if (withSource) {
+        if (firstPdfPage == null) firstPdfPage = item.pageNum;
+        elements.push(el('text', {
+          x: PAD, y: Math.round(y + 14), w: maxW, h: SRC_H,
+          text: sourceText(item),
+          size: 28, align: 'center', lineHeight: 1.6, padding: 0, color: '#333333', z: 2,
+        }));
+        y += extra;
+      }
+      y += GAP;
+    });
+    flush();
+    return pages;
+  }
+
+  const docItems = () => (S.current ? [...S.items, S.current] : [...S.items]);
+  const imageFor = (id) => {
+    const m = /^simple-crop-(\d+)$/.exec(id);
+    const item = m && docItems()[Number(m[1])];
+    return item ? item.img : null;
+  };
 
   function resetExport() {
     S.blob = null;
     S.preparing = null;
     say('s-export-status', '');
     $('s-download').hidden = true;
-    $('s-again').hidden = true;
   }
 
   const titleInput = $('s-title');
   titleInput.addEventListener('change', () => {
     const v = titleInput.value.replace(/\s+/g, ' ').trim().replace(/^«|»$/g, '');
-    if (v === S.name || !S.cropImg) return;
+    if (v === S.name || !S.current) return;
     S.name = v;
     remember({ title: v });
+    // نفس الكتاب في كل مقاطع الوثيقة يأخذ الاسم الجديد
+    for (const item of docItems()) if (item.book === S.book) item.title = v;
     composeDocument();
   });
   titleInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') titleInput.blur(); });
@@ -512,27 +578,43 @@ export function initSimple({ onAdvanced } = {}) {
   async function buildDocument() {
     resetExport();
     S.builtRect = S.rect;
-    S.cropImg = await loadImage(await cropDataUrl());
+    const img = await loadImage(await cropDataUrl());
+    S.current = { img, kind: S.kind, title: S.name, pageNum: S.pageNum, book: S.book };
     $('s-title-row').hidden = S.kind !== 'pdf';
     $('s-title').value = S.name;
     composeDocument();
   }
 
-  // تُعاد عند تغيير اسم الكتاب: نفس المقطع، سطر مصدر جديد
+  // تُعاد عند تغيير اسم الكتاب أو إضافة مقطع أو بدء وثيقة جديدة
   function composeDocument() {
     resetExport();
-    S.page = a4Page(S.cropImg);
-    const preview = renderToCanvas(S.page, { imageFor }, 0.5);
-    preview.id = 's-preview-canvas';
-    preview.setAttribute('role', 'img');
-    preview.setAttribute('aria-label', 'معاينة الوثيقة');
-    $('s-preview').replaceChildren(preview);
-    const base = S.kind === 'pdf' ? `${S.name || 'كتاب'} ص${toArabicDigits(S.pageNum)}` : (S.name || 'صورة');
+    const items = docItems();
+    const pages = layoutPages(items);
+    S.pages = pages;
+    S.page = pages[0];
+    const previews = pages.map((pg, i) => {
+      const c = renderToCanvas(pg, { imageFor }, 0.5);
+      c.setAttribute('role', 'img');
+      c.setAttribute('aria-label', pages.length > 1 ? `معاينة الصفحة ${toArabicDigits(i + 1)}` : 'معاينة الوثيقة');
+      return c;
+    });
+    previews[0].id = 's-preview-canvas';
+    $('s-preview').replaceChildren(...previews);
+    $('s-preview').dataset.pages = String(pages.length);
+    const n = items.length;
+    $('s-count').hidden = n < 2;
+    $('s-new-doc').hidden = n < 2;
+    if (n > 1) {
+      const pagesTxt = pages.length > 1 ? ` في ${toArabicDigits(pages.length)} صفحات` : '';
+      $('s-count').textContent = `الوثيقة فيها ${toArabicDigits(n)} مقاطع${pagesTxt}.`;
+    }
+    const cur = items[items.length - 1];
+    let base = cur.kind === 'pdf' ? `${cur.title || 'كتاب'} ص${toArabicDigits(cur.pageNum)}` : (cur.title || 'صورة');
+    if (n > 1) base = `${items[0].title || 'مقتطفات'} - ${toArabicDigits(n)} مقاطع`;
     S.filename = `توثيق - ${base}.pdf`.replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ');
-    const page = S.page;
-    // نجهّز الملف في الخلفية حتى يعمل زر التصدير فورًا (المشاركة تحتاج ضغطة حديثة)
-    S.preparing = projectToPdf([page], imageFor, 2, { title: base }).then((blob) => {
-      if (S.page === page) S.blob = blob;
+    // نجهّز الملف في الخلفية حتى يعمل زر الحفظ فورًا (المشاركة تحتاج ضغطة حديثة)
+    S.preparing = projectToPdf(pages, imageFor, 2, { title: base }).then((blob) => {
+      if (S.pages === pages) S.blob = blob;
       return blob;
     });
     S.preparing.catch((err) => console.warn('[tawtheeq simple] pdf', err));
@@ -553,7 +635,6 @@ export function initSimple({ onAdvanced } = {}) {
 
   const done = (text) => {
     say('s-export-status', text, text ? 'ok' : '');
-    $('s-again').hidden = false;
   };
 
   exportBtn.addEventListener('click', async () => {
@@ -571,7 +652,6 @@ export function initSimple({ onAdvanced } = {}) {
           if (err && err.name === 'AbortError') {
             say('s-export-status', '');
             $('s-download').hidden = false;
-            $('s-again').hidden = false;
             return;
           }
           console.warn('[tawtheeq simple] share', err);
@@ -604,11 +684,21 @@ export function initSimple({ onAdvanced } = {}) {
   }
   $('s-back').addEventListener('click', stepBack);
 
-  // مقطع آخر من نفس الكتاب: نرجع لنفس الصفحة بمربع فاضي
+  // مقطع آخر لنفس الوثيقة: المقطع الحالي يدخل الوثيقة، ونرجع لنفس الصفحة بمربع فاضي
   $('s-again').addEventListener('click', () => {
+    if (S.current) S.items.push(S.current);
+    S.current = null;
+    S.page = null;
     S.rect = null;
     updateRect();
     stepBack();
+  });
+
+  // وثيقة جديدة: تبقى بالمقطع الحالي وحده
+  $('s-new-doc').addEventListener('click', () => {
+    S.items = [];
+    composeDocument();
+    say('s-export-status', 'بدأت وثيقة جديدة بهذا المقطع فقط.', 'ok');
   });
 
   window.addEventListener('popstate', (e) => {
