@@ -65,13 +65,17 @@
       </div>
       <button type="button" class="sbtn" id="s-next" aria-disabled="true">التالي</button>
       <p class="sstep__status" id="s-mark-status" role="status"></p>
-      <button type="button" class="slink" id="s-whole">أو استخدم الصفحة كلها</button>
+      <div class="srow">
+        <button type="button" class="slink" id="s-whole">استخدم الصفحة كلها</button>
+        <button type="button" class="slink" id="s-rotate">لفّ الصفحة ↻</button>
+      </div>
     </div>
 
     <div class="sstep sstep--export" id="s-step-3" hidden>
       <h1 tabindex="-1">احفظ الوثيقة</h1>
       <p class="sstep__say" id="s-export-say">اضغط الزر لتحفظ الوثيقة على جهازك، جاهزة للطباعة.</p>
       <div class="spreview" id="s-preview"></div>
+      <p class="sstep__count" id="s-count" hidden></p>
       <label class="stitle" id="s-title-row">
         <span>اسم الكتاب في سطر المصدر</span>
         <input type="text" id="s-title" autocomplete="off" enterkeyhint="done" />
@@ -79,7 +83,8 @@
       <button type="button" class="sbtn" id="s-export">احفظ الوثيقة</button>
       <p class="sstep__status" id="s-export-status" role="status"></p>
       <button type="button" class="slink" id="s-download" hidden>احفظ الوثيقة على الجهاز</button>
-      <button type="button" class="salt" id="s-again" hidden>خذ مقطعًا آخر من نفس الكتاب</button>
+      <button type="button" class="salt" id="s-again">أضف مقطعًا آخر للوثيقة</button>
+      <button type="button" class="slink slink--quiet" id="s-new-doc" hidden>ابدأ وثيقة جديدة بهذا المقطع فقط</button>
     </div>
   </div>
 
