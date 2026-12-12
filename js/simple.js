@@ -50,6 +50,44 @@ async function decodeImage(file) {
   try { return await loadImage(url); } finally { setTimeout(() => URL.revokeObjectURL(url), 2000); }
 }
 
+// ---------- آخر كتاب مفتوح (يُحفظ على الجهاز فقط) ----------
+// قاعدة منفصلة عن مشروع الأدوات المتقدمة: مفتاح للملف نفسه، ومفتاح صغير للاسم ورقم الصفحة.
+const LAST_DB = 'tawtheeq-simple';
+const LAST_STORE = 'last';
+const LAST_MAX_BYTES = 150 * 1024 * 1024;
+
+function lastDb() {
+  return new Promise((resolve, reject) => {
+    if (!('indexedDB' in globalThis)) return reject(new Error('no-idb'));
+    const req = indexedDB.open(LAST_DB, 1);
+    req.onupgradeneeded = () => req.result.createObjectStore(LAST_STORE);
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+async function lastTx(mode, fn) {
+  const db = await lastDb();
+  try {
+    return await new Promise((resolve, reject) => {
+      const tx = db.transaction(LAST_STORE, mode);
+      const out = fn(tx.objectStore(LAST_STORE));
+      tx.oncomplete = () => resolve(out && 'result' in out ? out.result : undefined);
+      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error);
+    });
+  } finally {
+    db.close();
+  }
+}
+
+const lastGet = (key) => lastTx('readonly', (store) => store.get(key)).catch(() => null);
+const lastPut = (key, value) => lastTx('readwrite', (store) => { store.put(value, key); }).catch((err) => console.warn('[tawtheeq simple] remember', err));
+
+function cleanName(fileName) {
+  return String(fileName || '').replace(/\.[^.]+$/, '').replace(/[_]+/g, ' ').replace(/\s*-\s*/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
 const isPdf = (file) => file.type === 'application/pdf' || /\.pdf$/i.test(file.name || '');
 const isImage = (file) => /^image\//.test(file.type || '') || /\.(jpe?g|png|webp|gif|bmp|heic)$/i.test(file.name || '');
 const coarse = () => !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
@@ -90,7 +128,14 @@ export function initSimple({ onAdvanced } = {}) {
     node.dataset.kind = kind;
   }
 
-  function goto(step) {
+  // كل خطوة لها مكان في سجلّ المتصفح، فزر الرجوع في الموبايل يرجع خطوة بدل ما يقفل التطبيق
+  const histStep = () => (history.state && history.state.sstep) || 1;
+  function goto(step, { push = true } = {}) {
+    if (push && step > histStep()) {
+      try { history.pushState({ ...(history.state || {}), sstep: step }, ''); } catch (e) { /* */ }
+    } else if (push && step < histStep()) {
+      try { history.replaceState({ ...(history.state || {}), sstep: step }, ''); } catch (e) { /* */ }
+    }
     S.step = step;
     root.dataset.step = String(step);
     for (const n of [1, 2, 3]) {
@@ -108,17 +153,58 @@ export function initSimple({ onAdvanced } = {}) {
   }
 
   // ---------- الخطوة ١: افتح الكتاب ----------
+  const cameraInput = $('s-camera-file');
   $('s-open').addEventListener('click', () => fileInput.click());
-  fileInput.addEventListener('change', async () => {
-    const file = fileInput.files && fileInput.files[0];
-    fileInput.value = '';
-    if (file) await openFile(file);
+  $('s-camera').addEventListener('click', () => cameraInput.click());
+  for (const input of [fileInput, cameraInput]) {
+    input.addEventListener('change', async () => {
+      const file = input.files && input.files[0];
+      input.value = '';
+      if (file) await openFile(file);
+    });
+  }
+  // على الموبايل: زر كاميرا مستقل وواضح، بدل ما يدوّر المستخدم عليه جوّه قائمة اختيار الملف
+  if (coarse()) {
+    $('s-camera').hidden = false;
+    $('s-open-say').textContent = 'اختر ملف الكتاب من جهازك، أو صوّر الصفحة بالكاميرا.';
+  } else {
+    $('s-open-say').textContent = 'اختر ملف الكتاب أو صورة الصفحة من جهازك.';
+  }
+
+  // «أكمل في كتابك»: آخر كتاب مفتوح يرجع بضغطة، على نفس الصفحة
+  let last = null;
+  function showResume() {
+    const has = !!last;
+    $('s-resume').hidden = !has;
+    $('s-open').className = has ? 'salt' : 'sbtn';
+    $('s-open').textContent = has ? 'افتح كتابًا آخر' : 'افتح الكتاب';
+    if (!has) return;
+    const page = last.kind === 'pdf' && last.pageNum > 1 ? `، ص${toArabicDigits(last.pageNum)}` : '';
+    $('s-resume-info').textContent = `«${last.title || last.name || 'الكتاب'}»${page}`;
+  }
+  Promise.all([lastGet('meta'), lastGet('file')]).then(([meta, file]) => {
+    if (meta && file && !S.pdf && !S.bitmap) {
+      last = { ...meta, file };
+      showResume();
+    }
+  });
+  $('s-resume').addEventListener('click', () => {
+    if (!last) return;
+    if (S.pdf || S.bitmap) { goto(2); return; }
+    openFile(last.file, { resume: last });
   });
 
-  async function openFile(file) {
+  function remember(patch) {
+    if (!last) return;
+    Object.assign(last, patch);
+    const { file, ...meta } = last;
+    lastPut('meta', meta);
+  }
+
+  async function openFile(file, { resume = null } = {}) {
     const ticket = ++S.ticket;
     say('s-open-status', 'جارٍ فتح الكتاب…');
-    $('s-open').disabled = true;
+    for (const id of ['s-open', 's-resume', 's-camera']) $(id).disabled = true;
     try {
       if (isPdf(file)) {
         const data = new Uint8Array(await file.arrayBuffer());
@@ -141,9 +227,20 @@ export function initSimple({ onAdvanced } = {}) {
         say('s-open-status', 'هذا الملف ليس كتابًا ولا صورة. اختر ملفًا آخر.', 'error');
         return;
       }
-      S.name = (file.name || '').replace(/\.[^.]+$/, '').replace(/[_]+/g, ' ').trim();
+      S.name = resume ? (resume.title || cleanName(resume.name)) : cleanName(file.name);
+      if (resume && S.kind === 'pdf') S.pageNum = Math.max(1, Math.min(S.numPages, Number(resume.pageNum) || 1));
       S.rect = null;
       say('s-open-status', '');
+      if (!resume) {
+        last = { name: file.name || '', title: S.name, kind: S.kind, pageNum: 1, file };
+        const meta = { name: last.name, title: last.title, kind: last.kind, pageNum: 1 };
+        // الملفات الضخمة جدًا لا تُحفظ، حتى لا تملأ ذاكرة الجهاز
+        if ((file.size || 0) <= LAST_MAX_BYTES) lastPut('file', file).then(() => lastPut('meta', meta));
+        else last = null;
+      } else {
+        last = resume;
+      }
+      showResume();
       updatePager();
       updateRect();
       goto(2);
@@ -151,7 +248,7 @@ export function initSimple({ onAdvanced } = {}) {
       console.warn('[tawtheeq simple] open', err);
       say('s-open-status', 'تعذّر فتح هذا الملف. جرّب ملفًا آخر.', 'error');
     } finally {
-      $('s-open').disabled = false;
+      for (const id of ['s-open', 's-resume', 's-camera']) $(id).disabled = false;
     }
   }
 
@@ -161,6 +258,7 @@ export function initSimple({ onAdvanced } = {}) {
     if (S.bitmap && typeof S.bitmap.close === 'function') S.bitmap.close();
     S.pdf = null;
     S.bitmap = null;
+    S.page = null;
     resetExport();
   }
 
@@ -180,6 +278,7 @@ export function initSimple({ onAdvanced } = {}) {
     if (target === S.pageNum) { updatePager(); return; }
     S.pageNum = target;
     S.rect = null;
+    remember({ pageNum: target });
     updateRect();
     updatePager();
     await drawView();
@@ -233,10 +332,17 @@ export function initSimple({ onAdvanced } = {}) {
     updateRect();
   }
 
+  let drag = null;
   function updateRect() {
     const r = S.rect;
     rectEl.hidden = !r;
     nextBtn.setAttribute('aria-disabled', r ? 'false' : 'true');
+    // النص لا يتغيّر أثناء السحب، حتى لا تتحرك الصفحة تحت الإصبع
+    if (!drag) {
+      $('s-mark-say').textContent = r
+        ? 'اسحب أي ركن لتعديل المربع.'
+        : 'اسحب بإصبعك مربعًا حول المقطع الذي تريده.';
+    }
     if (!r) return;
     rectEl.style.left = `${r.x * 100}%`;
     rectEl.style.top = `${r.y * 100}%`;
@@ -244,7 +350,6 @@ export function initSimple({ onAdvanced } = {}) {
     rectEl.style.height = `${r.h * 100}%`;
   }
 
-  let drag = null;
   function point(e) {
     const b = inner.getBoundingClientRect();
     return {
@@ -258,7 +363,17 @@ export function initSimple({ onAdvanced } = {}) {
     if (e.button !== undefined && e.button !== 0) return;
     e.preventDefault();
     const p = point(e);
-    drag = { x0: p.x, y0: p.y, prev: S.rect };
+    const corner = e.target.closest && e.target.closest('.sview__handle');
+    if (corner && S.rect) {
+      // تحريك ركن واحد: الركن المقابل يبقى ثابتًا
+      const r = S.rect;
+      const c = corner.dataset.corner;
+      const fx = (c === 'nw' || c === 'sw') ? r.x + r.w : r.x;
+      const fy = (c === 'nw' || c === 'ne') ? r.y + r.h : r.y;
+      drag = { x0: fx * p.bw, y0: fy * p.bh, prev: S.rect };
+    } else {
+      drag = { x0: p.x, y0: p.y, prev: S.rect };
+    }
     try { inner.setPointerCapture(e.pointerId); } catch (err) { /* */ }
   });
   inner.addEventListener('pointermove', (e) => {
@@ -283,6 +398,13 @@ export function initSimple({ onAdvanced } = {}) {
   };
   inner.addEventListener('pointerup', endDrag);
   inner.addEventListener('pointercancel', endDrag);
+
+  $('s-whole').addEventListener('click', () => {
+    S.rect = { x: 0, y: 0, w: 1, h: 1 };
+    updateRect();
+    say('s-mark-status', '');
+    resetExport();
+  });
 
   nextBtn.addEventListener('click', async () => {
     if (!S.rect) {
@@ -374,11 +496,31 @@ export function initSimple({ onAdvanced } = {}) {
     S.preparing = null;
     say('s-export-status', '');
     $('s-download').hidden = true;
+    $('s-again').hidden = true;
   }
+
+  const titleInput = $('s-title');
+  titleInput.addEventListener('change', () => {
+    const v = titleInput.value.replace(/\s+/g, ' ').trim().replace(/^«|»$/g, '');
+    if (v === S.name || !S.cropImg) return;
+    S.name = v;
+    remember({ title: v });
+    composeDocument();
+  });
+  titleInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') titleInput.blur(); });
 
   async function buildDocument() {
     resetExport();
+    S.builtRect = S.rect;
     S.cropImg = await loadImage(await cropDataUrl());
+    $('s-title-row').hidden = S.kind !== 'pdf';
+    $('s-title').value = S.name;
+    composeDocument();
+  }
+
+  // تُعاد عند تغيير اسم الكتاب: نفس المقطع، سطر مصدر جديد
+  function composeDocument() {
+    resetExport();
     S.page = a4Page(S.cropImg);
     const preview = renderToCanvas(S.page, { imageFor }, 0.5);
     preview.id = 's-preview-canvas';
@@ -404,6 +546,16 @@ export function initSimple({ onAdvanced } = {}) {
     return S.preparing;
   }
 
+  if (coarse()) {
+    exportBtn.textContent = 'أرسل أو احفظ الوثيقة';
+    $('s-export-say').textContent = 'اضغط الزر لترسل الوثيقة (واتساب أو بريد) أو تحفظها على الموبايل.';
+  }
+
+  const done = (text) => {
+    say('s-export-status', text, text ? 'ok' : '');
+    $('s-again').hidden = false;
+  };
+
   exportBtn.addEventListener('click', async () => {
     exportBtn.disabled = true;
     try {
@@ -411,7 +563,7 @@ export function initSimple({ onAdvanced } = {}) {
       if (coarse()) {
         try {
           if (await shareBlob(blob, S.filename, S.filename.replace(/\.pdf$/, ''))) {
-            say('s-export-status', 'تمّت المشاركة.', 'ok');
+            done('تم الإرسال.');
             $('s-download').hidden = false;
             return;
           }
@@ -419,13 +571,14 @@ export function initSimple({ onAdvanced } = {}) {
           if (err && err.name === 'AbortError') {
             say('s-export-status', '');
             $('s-download').hidden = false;
+            $('s-again').hidden = false;
             return;
           }
           console.warn('[tawtheeq simple] share', err);
         }
       }
       download(blob, S.filename);
-      say('s-export-status', 'تم حفظ الوثيقة في التنزيلات.', 'ok');
+      done('تم حفظ الوثيقة في التنزيلات.');
     } catch (err) {
       console.warn('[tawtheeq simple] export', err);
       say('s-export-status', 'تعذّر تجهيز الوثيقة. ارجع خطوة وجرّب مرة أخرى.', 'error');
@@ -437,16 +590,34 @@ export function initSimple({ onAdvanced } = {}) {
   $('s-download').addEventListener('click', async () => {
     try {
       download(await getBlob(), S.filename);
-      say('s-export-status', 'تم حفظ الوثيقة في التنزيلات.', 'ok');
+      done('تم حفظ الوثيقة في التنزيلات.');
     } catch (err) {
       say('s-export-status', 'تعذّر تجهيز الوثيقة. ارجع خطوة وجرّب مرة أخرى.', 'error');
     }
   });
 
   // ---------- تنقّل ----------
-  $('s-back').addEventListener('click', () => {
-    if (S.step === 3) goto(2);
-    else if (S.step === 2) goto(1);
+  function stepBack() {
+    if (S.step <= 1) return;
+    if (histStep() === S.step) history.back(); // يمرّ على popstate أدناه
+    else goto(S.step - 1);
+  }
+  $('s-back').addEventListener('click', stepBack);
+
+  // مقطع آخر من نفس الكتاب: نرجع لنفس الصفحة بمربع فاضي
+  $('s-again').addEventListener('click', () => {
+    S.rect = null;
+    updateRect();
+    stepBack();
+  });
+
+  window.addEventListener('popstate', (e) => {
+    if (currentMode() !== 'simple') return;
+    const want = (e.state && e.state.sstep) || 1;
+    const can = (S.page && S.builtRect === S.rect) ? 3 : (S.pdf || S.bitmap) ? 2 : 1;
+    const step = Math.min(want, can);
+    if (step !== want) { try { history.replaceState({ ...(history.state || {}), sstep: step }, ''); } catch (err) { /* */ } }
+    if (step !== S.step) goto(step, { push: false });
   });
 
   $('s-advanced').addEventListener('click', () => {

@@ -118,4 +118,102 @@ test.describe('الوضع المبسّط', () => {
     await page.reload();
     await expect(page.locator('#simple')).toBeVisible();
   });
+
+  test('زر الرجوع في المتصفح/الموبايل يرجع خطوة، و«مقطع آخر» يرجع لنفس الصفحة', async ({ page }) => {
+    await open(page);
+    await page.setInputFiles('#s-file', fixture('sample-book-2.pdf'));
+    await expect(page.locator('#s-view')).toHaveAttribute('data-ready', '1');
+    await dragRect(page, [0.15, 0.2], [0.85, 0.45]);
+    await page.click('#s-next');
+    await expect(page.locator('#s-step-3')).toBeVisible();
+
+    await page.goBack();
+    await expect(page.locator('#s-step-2')).toBeVisible();
+    await expect(page.locator('#s-rect')).toBeVisible();
+    await page.goBack();
+    await expect(page.locator('#s-step-1')).toBeVisible();
+    // الكتاب ما زال مفتوحًا: «أكمل في كتابك» يرجع له فورًا
+    await expect(page.locator('#s-resume')).toBeVisible();
+    await page.click('#s-resume');
+    await expect(page.locator('#s-step-2')).toBeVisible();
+
+    await page.click('#s-next');
+    await expect(page.locator('#s-step-3')).toBeVisible();
+    await expect(page.locator('#s-again')).toBeHidden();
+    await Promise.all([page.waitForEvent('download'), page.click('#s-export')]);
+    await expect(page.locator('#s-again')).toBeVisible();
+    await page.click('#s-again');
+    await expect(page.locator('#s-step-2')).toBeVisible();
+    await expect(page.locator('#s-rect')).toBeHidden();
+  });
+
+  test('التطبيق يتذكّر آخر كتاب وصفحة بعد إغلاقه', async ({ page }) => {
+    await open(page);
+    await expect(page.locator('#s-resume')).toBeHidden();
+    await page.setInputFiles('#s-file', fixture('sample-book-2.pdf'));
+    await expect(page.locator('#s-view')).toHaveAttribute('data-ready', '1');
+    await page.click('#s-next-page');
+    await expect(page.locator('#s-page-input')).toHaveValue('٢');
+    await page.waitForTimeout(300);
+
+    await page.goto('/index.html');
+    await page.waitForSelector('#simple[data-ready="1"]');
+    await expect(page.locator('#s-resume')).toBeVisible();
+    await expect(page.locator('#s-resume-info')).toContainText('ص٢');
+    await expect(page.locator('#s-open')).toHaveText('افتح كتابًا آخر');
+    // زر ذهبي واحد فقط حتى مع وجود «أكمل»
+    expect(await visibleButtons(page)).toBe(1);
+    await page.click('#s-resume');
+    await expect(page.locator('#s-view')).toHaveAttribute('data-ready', '1');
+    await expect(page.locator('#s-page-input')).toHaveValue('٢');
+  });
+
+  test('تعديل المربع من ركنه، و«الصفحة كلها»، واسم الكتاب في سطر المصدر', async ({ page }) => {
+    await open(page);
+    await page.setInputFiles('#s-file', fixture('sample-book-2.pdf'));
+    await expect(page.locator('#s-view')).toHaveAttribute('data-ready', '1');
+    await dragRect(page, [0.2, 0.2], [0.5, 0.4]);
+    const before = await page.locator('#s-rect').boundingBox();
+    const handle = await page.locator('.sview__handle[data-corner="se"]').boundingBox();
+    const box = await page.locator('#s-view-inner').boundingBox();
+    await page.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width * 0.8, box.y + box.height * 0.6, { steps: 6 });
+    await page.mouse.up();
+    const after = await page.locator('#s-rect').boundingBox();
+    // الركن المقابل ثابت، والمربع كبر
+    expect(Math.abs(after.x - before.x)).toBeLessThan(2);
+    expect(Math.abs(after.y - before.y)).toBeLessThan(2);
+    expect(after.width).toBeGreaterThan(before.width * 1.5);
+    expect(after.height).toBeGreaterThan(before.height * 1.5);
+
+    await page.click('#s-whole');
+    const whole = await page.locator('#s-rect').boundingBox();
+    expect(Math.abs(whole.width - box.width)).toBeLessThan(3);
+    await page.click('#s-next');
+    await expect(page.locator('#s-step-3')).toBeVisible();
+    await expect(page.locator('#s-title')).toHaveValue('sample book 2');
+    await page.fill('#s-title', 'أدب الطلب');
+    await page.press('#s-title', 'Enter');
+    const source = await page.evaluate(() => globalThis.__tawtheeqSimple.state.page.elements.find((e) => e.type === 'text').text);
+    expect(source).toContain('«أدب الطلب»');
+  });
+
+  test('على الموبايل: زر كاميرا مستقل، وزر «أرسل أو احفظ»', async ({ browser }) => {
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2, storageState: { cookies: [], origins: [] } });
+    const page = await ctx.newPage();
+    await open(page);
+    await expect(page.locator('#s-camera')).toBeVisible();
+    await expect(page.locator('#s-camera-file')).toHaveAttribute('capture', 'environment');
+    const cam = await page.locator('#s-camera').boundingBox();
+    expect(cam.height).toBeGreaterThanOrEqual(56);
+    await page.setInputFiles('#s-camera-file', fixture('page-photo.jpg'));
+    await expect(page.locator('#s-view')).toHaveAttribute('data-ready', '1');
+    await page.click('#s-whole');
+    await page.click('#s-next');
+    await expect(page.locator('#s-export')).toHaveText('أرسل أو احفظ الوثيقة');
+    // صورة صفحة بلا سطر مصدر: لا حاجة لاسم الكتاب
+    await expect(page.locator('#s-title-row')).toBeHidden();
+    await ctx.close();
+  });
 });

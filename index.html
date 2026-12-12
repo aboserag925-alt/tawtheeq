@@ -25,22 +25,28 @@
   <ol class="simple__steps" aria-label="الخطوات">
     <li data-step="1" class="is-current"><b>١</b><span>افتح الكتاب</span></li>
     <li data-step="2"><b>٢</b><span>علّم المقطع</span></li>
-    <li data-step="3"><b>٣</b><span>صدّر</span></li>
+    <li data-step="3"><b>٣</b><span>احفظ</span></li>
   </ol>
 
   <div class="simple__body">
     <div class="sstep" id="s-step-1">
       <h1 tabindex="-1">افتح الكتاب</h1>
-      <p class="sstep__say">اختر ملف الكتاب من جهازك، أو صوّر الصفحة بالكاميرا.</p>
+      <p class="sstep__say" id="s-open-say">اختر ملف الكتاب من جهازك، أو صوّر الصفحة بالكاميرا.</p>
       <div class="sstep__art" aria-hidden="true"><span class="sbook"></span></div>
+      <button type="button" class="sbtn sbtn--resume" id="s-resume" hidden>
+        <span>أكمل في كتابك</span>
+        <small id="s-resume-info"></small>
+      </button>
       <button type="button" class="sbtn" id="s-open">افتح الكتاب</button>
+      <button type="button" class="salt" id="s-camera" hidden>صوّر صفحة بالكاميرا</button>
       <input type="file" id="s-file" accept="application/pdf,.pdf,image/*" hidden />
+      <input type="file" id="s-camera-file" accept="image/*" capture="environment" hidden />
       <p class="sstep__status" id="s-open-status" role="status"></p>
     </div>
 
     <div class="sstep sstep--mark" id="s-step-2" hidden>
       <h1 tabindex="-1">علّم المقطع</h1>
-      <p class="sstep__say">اسحب بإصبعك مربعًا حول المقطع الذي تريده.</p>
+      <p class="sstep__say" id="s-mark-say">اسحب بإصبعك مربعًا حول المقطع الذي تريده.</p>
       <div class="spager" id="s-pager" hidden>
         <button type="button" class="spager__btn" id="s-prev" aria-label="الصفحة السابقة">›</button>
         <label class="spager__label">صفحة <input id="s-page-input" type="text" inputmode="numeric" autocomplete="off" aria-label="رقم الصفحة" /> من <span id="s-page-total"></span></label>
@@ -49,20 +55,31 @@
       <div class="sview" id="s-view">
         <div class="sview__inner" id="s-view-inner">
           <canvas id="s-canvas" dir="ltr"></canvas>
-          <div class="sview__rect" id="s-rect" hidden></div>
+          <div class="sview__rect" id="s-rect" hidden>
+            <span class="sview__handle" data-corner="nw"></span>
+            <span class="sview__handle" data-corner="ne"></span>
+            <span class="sview__handle" data-corner="sw"></span>
+            <span class="sview__handle" data-corner="se"></span>
+          </div>
         </div>
       </div>
       <button type="button" class="sbtn" id="s-next" aria-disabled="true">التالي</button>
       <p class="sstep__status" id="s-mark-status" role="status"></p>
+      <button type="button" class="slink" id="s-whole">أو استخدم الصفحة كلها</button>
     </div>
 
     <div class="sstep sstep--export" id="s-step-3" hidden>
-      <h1 tabindex="-1">صدّر الوثيقة</h1>
-      <p class="sstep__say">اضغط الزر لتحصل على الوثيقة جاهزة للطباعة، ثم شاركها أو احفظها.</p>
+      <h1 tabindex="-1">احفظ الوثيقة</h1>
+      <p class="sstep__say" id="s-export-say">اضغط الزر لتحفظ الوثيقة على جهازك، جاهزة للطباعة.</p>
       <div class="spreview" id="s-preview"></div>
-      <button type="button" class="sbtn" id="s-export">صدّر الوثيقة</button>
+      <label class="stitle" id="s-title-row">
+        <span>اسم الكتاب في سطر المصدر</span>
+        <input type="text" id="s-title" autocomplete="off" enterkeyhint="done" />
+      </label>
+      <button type="button" class="sbtn" id="s-export">احفظ الوثيقة</button>
       <p class="sstep__status" id="s-export-status" role="status"></p>
       <button type="button" class="slink" id="s-download" hidden>احفظ الوثيقة على الجهاز</button>
+      <button type="button" class="salt" id="s-again" hidden>خذ مقطعًا آخر من نفس الكتاب</button>
     </div>
   </div>
 
