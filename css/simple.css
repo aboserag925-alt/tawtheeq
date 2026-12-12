@@ -73,6 +73,36 @@ html[data-mode="simple"] body { overscroll-behavior: auto; }
 .sbtn:disabled { opacity: .7; cursor: progress; }
 .sbtn[aria-disabled="true"] { opacity: .55; filter: saturate(.6); }
 
+/* زر «أكمل في كتابك»: سطران، الثاني اسم الكتاب ورقم الصفحة */
+.sbtn--resume { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; line-height: 1.25; }
+.sbtn--resume[hidden] { display: none; }
+.sbtn--resume small {
+  font-size: 17px; font-weight: 400; max-width: 100%;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+
+/* زر ثانوي كبير (إطار ذهبي بلا تعبئة): لا يُخلط بالزر الذهبي الأساسي */
+.salt {
+  font: inherit; font-size: 20px; font-weight: 700; cursor: pointer;
+  width: 100%; max-width: 420px; min-height: 58px; padding: 10px 20px;
+  border-radius: 16px; border: 2px solid var(--gold); background: rgba(16,29,24,.6);
+  color: var(--gold-soft); touch-action: manipulation;
+}
+.salt[hidden] { display: none; }
+.salt:hover { background: rgba(201,162,39,.1); }
+.salt:active { transform: translateY(1px); }
+.salt:focus-visible { outline: 3px solid var(--paper); outline-offset: 3px; }
+.salt:disabled { opacity: .7; cursor: progress; }
+
+/* اسم الكتاب في سطر المصدر */
+.stitle { display: flex; flex-direction: column; gap: 6px; width: 100%; max-width: 420px; text-align: start; font-size: 16px; color: var(--muted); }
+.stitle[hidden] { display: none; }
+.stitle input {
+  font: inherit; font-size: 19px; height: 52px; padding: 0 14px; width: 100%; box-sizing: border-box;
+  background: #0f1b17; color: var(--text); border: 1px solid var(--line); border-radius: 12px;
+}
+.stitle input:focus { outline: 2px solid var(--gold); border-color: var(--gold); }
+
 /* الروابط الصغيرة: رجوع / الأدوات المتقدمة / حفظ على الجهاز */
 .slink {
   font: inherit; font-size: 16px; cursor: pointer; background: none; border: 0;
@@ -129,6 +159,19 @@ html[data-mode="simple"] body { overscroll-behavior: auto; }
   border: 3px solid var(--accent); background: rgba(224,122,63,.16);
   box-shadow: 0 0 0 9999px rgba(10,18,15,.38);
 }
+/* أركان المربع: دائرة ظاهرة صغيرة، ومساحة لمس كبيرة حولها */
+.sview__handle {
+  position: absolute; width: 48px; height: 48px; margin: -24px; pointer-events: auto; touch-action: none;
+  display: grid; place-items: center; cursor: nwse-resize;
+}
+.sview__handle::before {
+  content: ''; width: 22px; height: 22px; border-radius: 50%;
+  background: var(--accent); border: 3px solid #fff; box-shadow: 0 2px 6px rgba(0,0,0,.45);
+}
+.sview__handle[data-corner="nw"] { top: 0; left: 0; }
+.sview__handle[data-corner="ne"] { top: 0; left: 100%; cursor: nesw-resize; }
+.sview__handle[data-corner="sw"] { top: 100%; left: 0; cursor: nesw-resize; }
+.sview__handle[data-corner="se"] { top: 100%; left: 100%; }
 
 /* ---------- الخطوة ٣: معاينة الوثيقة ---------- */
 .spreview { flex: 1; width: 100%; min-height: 240px; display: flex; align-items: center; justify-content: center; }
