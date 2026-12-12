@@ -1,9 +1,10 @@
 // Versioned, complete offline cache. Bump VERSION when changing application assets.
-const VERSION = 'v9-ocr';
+const VERSION = 'v10-simple';
 const PREFIX = 'tawtheeq:' + self.registration.scope + ':';
 const CACHE = PREFIX + VERSION;
 const FILES = [
   "css/app.css",
+  "css/simple.css",
   "fonts/amiri-400.woff2",
   "fonts/amiri-700.woff2",
   "fonts/cairo-400.woff2",
@@ -22,6 +23,7 @@ const FILES = [
   "js/export.js",
   "js/fonts.js",
   "js/main.js",
+  "js/mode.js",
   "js/ocr.js",
   "js/ocrtext.js",
   "js/panels.js",
@@ -29,6 +31,7 @@ const FILES = [
   "js/pdfwriter.js",
   "js/render.js",
   "js/scanner.js",
+  "js/simple.js",
   "js/state.js",
   "js/textpdf.js",
   "manifest.webmanifest",

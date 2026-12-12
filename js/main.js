@@ -1,6 +1,14 @@
 import { createProject, loadStoredProject } from './state.js';
 import { ensureFonts } from './fonts.js';
 import { initApp } from './panels.js';
+import { initSimple, setMode } from './simple.js';
+
+let appReady = null;
+// الوضع المبسّط يشتغل فورًا، من غير ما يستنى تحميل المحرّر
+const simple = initSimple({
+  onAdvanced: () => appReady && appReady.then((app) => requestAnimationFrame(() => { app.refit(); app.render(); })),
+});
+globalThis.__tawtheeqSimple = simple;
 
 async function boot() {
   try {
@@ -47,10 +55,14 @@ async function boot() {
     aboutBtn.hidden = true;
   }
 
+  const simpleBtn = document.getElementById('btn-simple-mode');
+  if (simpleBtn) simpleBtn.addEventListener('click', () => setMode('simple'));
+
   document.body.dataset.ready = '1';
 }
 
-boot().catch((err) => {
+appReady = boot().then(() => globalThis.__tawtheeq);
+appReady.catch((err) => {
   console.error(err);
   document.body.dataset.ready = 'error';
 });

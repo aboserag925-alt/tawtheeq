@@ -1,0 +1,166 @@
+/* ============ الوضع المبسّط: ثلاث خطوات وزر واحد في كل خطوة ============ */
+
+/* إظهار وضع واحد فقط في كل مرة (السمة تُضبط في js/mode.js قبل الرسم) */
+html[data-mode="simple"] body > :not(#simple):not(dialog):not(script) { display: none !important; }
+html:not([data-mode="simple"]) #simple { display: none !important; }
+html[data-mode="simple"] body { overscroll-behavior: auto; }
+
+.simple {
+  min-height: 100vh;
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: max(14px, env(safe-area-inset-top)) 16px max(14px, env(safe-area-inset-bottom));
+  font-family: 'Cairo', system-ui, sans-serif;
+  color: var(--text);
+}
+
+/* ---------- الهوية ---------- */
+.simple__top { display: flex; align-items: center; gap: 12px; width: 100%; max-width: 760px; justify-content: center; }
+.simple__logo { border-radius: 12px; }
+.simple__brand { display: flex; flex-direction: column; line-height: 1.15; }
+.simple__brand strong { font-family: 'Amiri', serif; font-size: 30px; color: var(--gold-soft); font-weight: 700; }
+.simple__brand small { font-size: 13px; color: var(--muted); white-space: nowrap; }
+
+/* ---------- شريط الخطوات (مؤشر فقط، ليس أزرارًا) ---------- */
+.simple__steps {
+  list-style: none; margin: 16px 0 6px; padding: 0;
+  display: flex; gap: 6px; width: 100%; max-width: 560px;
+}
+.simple__steps li {
+  flex: 1 1 0; display: flex; align-items: center; justify-content: center; gap: 8px;
+  padding: 8px 6px; border-radius: 999px;
+  border: 1px solid var(--line); background: rgba(16,29,24,.7);
+  color: var(--muted); font-size: 15px; white-space: nowrap;
+}
+.simple__steps li b {
+  width: 28px; height: 28px; flex: none; display: inline-grid; place-items: center; border-radius: 50%;
+  background: #1d332b; color: var(--muted); font-size: 16px;
+}
+.simple__steps li.is-current { border-color: var(--gold); color: var(--gold-soft); font-weight: 700; }
+.simple__steps li.is-current b { background: var(--gold); color: #1a1503; }
+.simple__steps li.is-done b { background: #2e5a48; color: #dff3e8; }
+
+/* ---------- جسم الخطوة ---------- */
+.simple__body { flex: 1; width: 100%; max-width: 760px; display: flex; flex-direction: column; min-height: 0; }
+.sstep {
+  flex: 1; display: flex; flex-direction: column; align-items: center; text-align: center;
+  gap: 14px; padding: 14px 0 4px; min-height: 0;
+}
+.sstep[hidden] { display: none !important; }
+.sstep h1 {
+  margin: 4px 0 0; font-family: 'Amiri', serif; font-size: 34px; line-height: 1.3;
+  color: var(--paper); font-weight: 700; outline: none;
+}
+.sstep__say { margin: 0; font-size: 20px; line-height: 1.7; color: #dce8e0; max-width: 30em; }
+.sstep__status { margin: 0; min-height: 1.6em; font-size: 18px; color: var(--muted); }
+.sstep__status[data-kind="error"] { color: #ffb4a4; }
+.sstep__status[data-kind="ok"] { color: #9fe3bd; font-weight: 700; }
+
+/* الزر الوحيد في كل خطوة */
+.sbtn {
+  font: inherit; font-size: 23px; font-weight: 700; cursor: pointer;
+  width: 100%; max-width: 420px; min-height: 66px; padding: 12px 24px;
+  border-radius: 18px; border: 1px solid #b8912a;
+  background: linear-gradient(180deg, #e0bd4c, var(--gold)); color: #1a1503;
+  box-shadow: 0 10px 24px rgba(0,0,0,.35);
+  touch-action: manipulation;
+}
+.sbtn:hover { filter: brightness(1.05); }
+.sbtn:active { transform: translateY(1px); }
+.sbtn:focus-visible { outline: 3px solid var(--paper); outline-offset: 3px; }
+.sbtn:disabled { opacity: .7; cursor: progress; }
+.sbtn[aria-disabled="true"] { opacity: .55; filter: saturate(.6); }
+
+/* الروابط الصغيرة: رجوع / الأدوات المتقدمة / حفظ على الجهاز */
+.slink {
+  font: inherit; font-size: 16px; cursor: pointer; background: none; border: 0;
+  color: var(--gold-soft); text-decoration: underline; text-underline-offset: 4px;
+  padding: 10px 8px; min-height: 44px;
+}
+.slink--quiet { color: var(--muted); font-size: 14px; }
+.slink:focus-visible { outline: 2px solid var(--gold); border-radius: 6px; }
+
+.simple__foot {
+  width: 100%; max-width: 760px; display: flex; justify-content: space-between; align-items: center;
+  margin-top: 8px; border-top: 1px solid rgba(44,74,62,.6); padding-top: 4px;
+}
+.simple__foot #s-advanced { margin-inline-start: auto; }
+
+/* ---------- الخطوة ١: رسم كتاب بسيط ---------- */
+.sstep__art { flex: 1; display: grid; place-items: center; min-height: 120px; max-height: 260px; }
+.sbook {
+  position: relative; display: block; width: 150px; height: 108px;
+  background:
+    linear-gradient(90deg, transparent 49%, rgba(0,0,0,.18) 50%, transparent 51%),
+    repeating-linear-gradient(180deg, transparent 0 14px, rgba(20,35,29,.16) 14px 16px) 14px 18px / 52px 70px no-repeat,
+    repeating-linear-gradient(180deg, transparent 0 14px, rgba(20,35,29,.16) 14px 16px) 84px 18px / 52px 70px no-repeat,
+    var(--paper);
+  border-radius: 6px 6px 10px 10px;
+  box-shadow: 0 0 0 5px #2e5a48, 0 16px 30px rgba(0,0,0,.4);
+}
+.sbook::after {
+  content: ''; position: absolute; inset: 26px 18px auto auto; width: 44px; height: 30px;
+  border: 3px dashed var(--accent); border-radius: 3px;
+}
+
+/* ---------- الخطوة ٢: الصفحة والمربع ---------- */
+.spager { display: flex; align-items: center; justify-content: center; gap: 10px; font-size: 18px; }
+.spager__btn {
+  width: 52px; height: 52px; border-radius: 14px; cursor: pointer; font: inherit; font-size: 28px; line-height: 1;
+  background: #1d332b; color: var(--text); border: 1px solid var(--line);
+}
+.spager__btn:disabled { opacity: .35; cursor: default; }
+.spager__label { display: flex; align-items: center; gap: 8px; color: #dce8e0; }
+.spager__label input {
+  width: 4.2em; height: 46px; text-align: center; font: inherit; font-size: 19px;
+  background: #0f1b17; color: var(--text); border: 1px solid var(--line); border-radius: 10px;
+}
+.sview { flex: 1; width: 100%; min-height: 240px; display: flex; align-items: center; justify-content: center; }
+.sview__inner {
+  position: relative; line-height: 0; background: #fff; touch-action: none; cursor: crosshair;
+  box-shadow: 0 0 0 3px #2e5a48, var(--shadow); border-radius: 2px;
+  user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+}
+#s-canvas { display: block; }
+.sview__rect {
+  position: absolute; pointer-events: none;
+  border: 3px solid var(--accent); background: rgba(224,122,63,.16);
+  box-shadow: 0 0 0 9999px rgba(10,18,15,.38);
+}
+
+/* ---------- الخطوة ٣: معاينة الوثيقة ---------- */
+.spreview { flex: 1; width: 100%; min-height: 240px; display: flex; align-items: center; justify-content: center; }
+.spreview canvas {
+  display: block; height: auto; width: auto;
+  max-width: min(100%, 420px); max-height: 52vh; max-height: 52dvh;
+  box-shadow: 0 0 0 3px #2e5a48, var(--shadow); border-radius: 2px;
+}
+
+/* ---------- الشاشات الصغيرة ---------- */
+@media (max-width: 480px) {
+  .simple { padding-inline: 12px; }
+  .simple__brand strong { font-size: 26px; }
+  .simple__steps li { font-size: 13px; gap: 5px; padding: 7px 4px; }
+  .simple__steps li b { width: 24px; height: 24px; font-size: 14px; }
+  .sstep { gap: 10px; padding-top: 8px; }
+  .sstep h1 { font-size: 29px; }
+  .sstep__say { font-size: 18px; }
+  .sview { min-height: 260px; }
+}
+
+/* شاشات اللابتوب القصيرة: نضغط المسافات حتى يظهر الزر بدون تمرير */
+@media (min-width: 700px) and (max-height: 860px) {
+  .simple { padding-top: 10px; padding-bottom: 8px; }
+  .simple__logo { width: 40px; height: 40px; }
+  .simple__brand strong { font-size: 25px; }
+  .simple__steps { margin: 10px 0 2px; }
+  .simple__steps li { padding: 5px 6px; }
+  .sstep { gap: 9px; padding-top: 8px; }
+  .sstep h1 { font-size: 28px; margin: 0; }
+  .sstep__say { font-size: 19px; }
+  .sbtn { min-height: 60px; }
+  .sstep__status { min-height: 1.2em; font-size: 17px; }
+  .spreview canvas { max-height: 46vh; max-height: 46dvh; }
+}

@@ -11,8 +11,66 @@
 <link rel="icon" type="image/png" href="icons/icon-192.png" />
 <link rel="apple-touch-icon" href="icons/icon-192.png" />
 <link rel="stylesheet" href="css/app.css" />
+<link rel="stylesheet" href="css/simple.css" />
+<script src="js/mode.js"></script>
 </head>
 <body>
+<!-- ============ الوضع المبسّط: ثلاث خطوات ============ -->
+<section class="simple" id="simple" aria-label="توثيق في ثلاث خطوات">
+  <div class="simple__top">
+    <img class="simple__logo" src="icons/icon-192.png" alt="" width="48" height="48" />
+    <div class="simple__brand"><strong>توثيق</strong><small>إعداد: محمد سراج</small></div>
+  </div>
+
+  <ol class="simple__steps" aria-label="الخطوات">
+    <li data-step="1" class="is-current"><b>١</b><span>افتح الكتاب</span></li>
+    <li data-step="2"><b>٢</b><span>علّم المقطع</span></li>
+    <li data-step="3"><b>٣</b><span>صدّر</span></li>
+  </ol>
+
+  <div class="simple__body">
+    <div class="sstep" id="s-step-1">
+      <h1 tabindex="-1">افتح الكتاب</h1>
+      <p class="sstep__say">اختر ملف الكتاب من جهازك، أو صوّر الصفحة بالكاميرا.</p>
+      <div class="sstep__art" aria-hidden="true"><span class="sbook"></span></div>
+      <button type="button" class="sbtn" id="s-open">افتح الكتاب</button>
+      <input type="file" id="s-file" accept="application/pdf,.pdf,image/*" hidden />
+      <p class="sstep__status" id="s-open-status" role="status"></p>
+    </div>
+
+    <div class="sstep sstep--mark" id="s-step-2" hidden>
+      <h1 tabindex="-1">علّم المقطع</h1>
+      <p class="sstep__say">اسحب بإصبعك مربعًا حول المقطع الذي تريده.</p>
+      <div class="spager" id="s-pager" hidden>
+        <button type="button" class="spager__btn" id="s-prev" aria-label="الصفحة السابقة">›</button>
+        <label class="spager__label">صفحة <input id="s-page-input" type="text" inputmode="numeric" autocomplete="off" aria-label="رقم الصفحة" /> من <span id="s-page-total"></span></label>
+        <button type="button" class="spager__btn" id="s-next-page" aria-label="الصفحة التالية">‹</button>
+      </div>
+      <div class="sview" id="s-view">
+        <div class="sview__inner" id="s-view-inner">
+          <canvas id="s-canvas" dir="ltr"></canvas>
+          <div class="sview__rect" id="s-rect" hidden></div>
+        </div>
+      </div>
+      <button type="button" class="sbtn" id="s-next" aria-disabled="true">التالي</button>
+      <p class="sstep__status" id="s-mark-status" role="status"></p>
+    </div>
+
+    <div class="sstep sstep--export" id="s-step-3" hidden>
+      <h1 tabindex="-1">صدّر الوثيقة</h1>
+      <p class="sstep__say">اضغط الزر لتحصل على الوثيقة جاهزة للطباعة، ثم شاركها أو احفظها.</p>
+      <div class="spreview" id="s-preview"></div>
+      <button type="button" class="sbtn" id="s-export">صدّر الوثيقة</button>
+      <p class="sstep__status" id="s-export-status" role="status"></p>
+      <button type="button" class="slink" id="s-download" hidden>احفظ الوثيقة على الجهاز</button>
+    </div>
+  </div>
+
+  <nav class="simple__foot">
+    <button type="button" class="slink" id="s-back" hidden>رجوع</button>
+    <button type="button" class="slink slink--quiet" id="s-advanced">الأدوات المتقدمة</button>
+  </nav>
+</section>
 <header class="appbar">
   <div class="brand">
     <img class="brand__logo" src="icons/icon-192.png" alt="" width="38" height="38" />
@@ -322,6 +380,7 @@
 <footer class="credit-bar">
   <span class="credit-bar__name">تصميم محمد سراج</span>
   <button type="button" class="credit-bar__link" id="btn-about">عن التطبيق</button>
+  <button type="button" class="credit-bar__link" id="btn-simple-mode">الوضع المبسّط</button>
 </footer>
 
 <dialog id="export-dialog" class="about export-dialog" aria-labelledby="export-title">
