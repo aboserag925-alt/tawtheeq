@@ -139,8 +139,12 @@ test.describe('الوضع المبسّط', () => {
 
     await page.click('#s-next');
     await expect(page.locator('#s-step-3')).toBeVisible();
-    await expect(page.locator('#s-count')).toBeHidden();
+    await expect(page.locator('#s-count')).toHaveText('الوثيقة الآن: صفحة واحدة، فيها مقطع واحد.');
+    await expect(page.locator('#s-cover-row')).toBeHidden();
     await Promise.all([page.waitForEvent('download'), page.click('#s-export')]);
+    // بعد الحفظ: «أين الوثيقة؟» باسم الملف
+    await expect(page.locator('#s-where')).toBeVisible();
+    await expect(page.locator('#s-where-text')).toContainText('التنزيلات');
     await page.click('#s-again');
     await expect(page.locator('#s-step-2')).toBeVisible();
     await expect(page.locator('#s-rect')).toBeHidden();
@@ -163,7 +167,7 @@ test.describe('الوضع المبسّط', () => {
         await expect(page.locator('#s-step-2')).toBeVisible();
       }
     }
-    await expect(page.locator('#s-count')).toContainText('٣ مقاطع');
+    await expect(page.locator('#s-count')).toContainText('فيها ٣ مقاطع');
     const texts = await page.evaluate(() => globalThis.__tawtheeqSimple.state.pages.flatMap((p) => p.elements.filter((e) => e.type === 'text').map((e) => e.text)));
     expect(texts).toEqual(['المصدر: «sample book 2»، ص١', 'المصدر: «sample book 2»، ص٢', 'المصدر: «sample book 2»، ص٢']);
     const nPages = await page.locator('#s-preview canvas').count();
@@ -181,8 +185,58 @@ test.describe('الوضع المبسّط', () => {
 
     // وثيقة جديدة: المقطع الحالي وحده
     await page.click('#s-new-doc');
-    await expect(page.locator('#s-count')).toBeHidden();
+    await expect(page.locator('#s-count')).toContainText('مقطع واحد');
     await expect(page.locator('#s-preview canvas')).toHaveCount(1);
+  });
+
+  test('صفحة غلاف وفهرس اختيارية بأرقام الصفحات الصحيحة', async ({ page }) => {
+    await open(page);
+    await expect(page.locator('#s-privacy')).toBeVisible();
+    await expect(page.locator('#s-privacy')).toContainText('على جهازك');
+    await page.setInputFiles('#s-file', fixture('sample-book-2.pdf'));
+    await expect(page.locator('#s-view')).toHaveAttribute('data-ready', '1');
+    const spans = [[0.05, 0.05, 0.95, 0.6], [0.05, 0.3, 0.95, 0.9], [0.1, 0.1, 0.9, 0.3]];
+    for (let i = 0; i < spans.length; i++) {
+      if (i === 1) await page.click('#s-next-page');
+      const [x0, y0, x1, y1] = spans[i];
+      await dragRect(page, [x0, y0], [x1, y1]);
+      await page.click('#s-next');
+      await expect(page.locator('#s-step-3')).toBeVisible();
+      if (i === 0) await expect(page.locator('#s-cover-row')).toBeHidden();
+      if (i < spans.length - 1) await page.click('#s-again');
+    }
+    const before = await page.locator('#s-preview canvas').count();
+    await expect(page.locator('#s-cover-row')).toBeVisible();
+    await page.check('#s-cover');
+    await expect(page.locator('#s-preview canvas')).toHaveCount(before + 1);
+    await expect(page.locator('#s-count')).toContainText('منها صفحة الغلاف');
+
+    const doc = await page.evaluate(() => globalThis.__tawtheeqSimple.state.pages.map((p) => ({
+      texts: p.elements.filter((e) => e.type === 'text').map((e) => e.text),
+      crops: p.elements.filter((e) => e.type === 'image').map((e) => e.asset),
+    })));
+    const cover = doc[0].texts;
+    expect(cover).toContain('الفهرس');
+    expect(cover).toContain('«sample book 2»');
+    // كل سطر فهرس يشير للصفحة اللي فيها المقطع فعلًا
+    const toNum = (t) => Number(t.replace(/[٠-٩]/g, (d) => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/\D/g, ''));
+    const listed = cover.filter((t) => /^صفحة /.test(t)).map(toNum);
+    expect(listed).toHaveLength(3);
+    for (let i = 0; i < 3; i++) {
+      const actual = doc.findIndex((p) => p.crops.includes(`simple-crop-${i}`)) + 1;
+      expect(listed[i]).toBe(actual);
+    }
+    // أرقام الصفحات تحت كل صفحة بعد الغلاف
+    expect(doc[1].texts).toContain('— ٢ —');
+
+    const [download] = await Promise.all([page.waitForEvent('download'), page.click('#s-export')]);
+    const pdf = fs.readFileSync(await download.path()).toString('latin1');
+    expect((pdf.match(/\/Type\s*\/Page\b/g) || []).length).toBe(before + 1);
+
+    // الاختيار يُحفظ، وإلغاؤه يرجع الوثيقة كما كانت
+    expect(await page.evaluate(() => localStorage.getItem('tawtheeq:simple-cover'))).toBe('1');
+    await page.uncheck('#s-cover');
+    await expect(page.locator('#s-preview canvas')).toHaveCount(before);
   });
 
   test('لفّ صورة الكاميرا ربع دورة', async ({ page }) => {

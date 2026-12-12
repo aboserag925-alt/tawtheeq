@@ -13,6 +13,7 @@ const CMAP = new URL('../vendor/pdfjs/cmaps/', import.meta.url).toString();
 const STD = new URL('../vendor/pdfjs/standard_fonts/', import.meta.url).toString();
 
 const MODE_KEY = 'tawtheeq:mode';
+const COVER_KEY = 'tawtheeq:simple-cover';
 const CROP_DPI = 300;
 const CROP_MAX_SIDE = 4000;
 const MIN_RECT = 14; // أقل من كده يُعتبر لمسة مش سحب
@@ -507,7 +508,7 @@ export function initSimple({ onAdvanced } = {}) {
   }
 
   // ترصّ المقاطع من أعلى الصفحة لأسفل، وتبدأ صفحة جديدة لما المقطع ما يكفيش
-  function layoutPages(items) {
+  function layoutPages(items, pageOf = []) {
     const maxW = PAGE_W - PAD * 2;
     const pages = [];
     let elements = null;
@@ -529,6 +530,7 @@ export function initSimple({ onAdvanced } = {}) {
       let h = w / ratio;
       if (h > fullH) { h = fullH; w = h * ratio; }
       if (elements.length && y + h + extra > PAGE_H - PAD) flush();
+      pageOf[i] = pages.length + 1;
       if (elements.length) {
         elements.push(el('line', { x: PAD + maxW / 4, y: y - GAP / 2 - 1, w: maxW / 2, h: 2, color: '#c9a227', z: 1 }));
       }
@@ -549,6 +551,92 @@ export function initSimple({ onAdvanced } = {}) {
     return pages;
   }
 
+  // ---------- صفحة الغلاف والفهرس (اختيارية، للوثيقة اللي فيها أكتر من مقطع) ----------
+  const COVER_ROWS_FIRST = 11;
+  const COVER_ROWS_NEXT = 19;
+  const ROW_H = 74;
+
+  function cleanDate(v) { return String(v).replace(/[\u200e\u200f\u061c]/g, '').replace(/\s+/g, ' ').trim(); }
+  function todayLine(now = new Date()) {
+    const parts = [];
+    try {
+      const hijri = new Intl.DateTimeFormat('ar-SA-u-ca-islamic-umalqura-nu-arab', { day: 'numeric', month: 'long', year: 'numeric' }).format(now);
+      parts.push(cleanDate(hijri).replace(/\s*هـ$/, '') + 'هـ');
+    } catch (e) { /* التقويم الهجري غير متاح */ }
+    try {
+      const greg = new Intl.DateTimeFormat('ar-EG-u-nu-arab', { day: 'numeric', month: 'long', year: 'numeric' }).format(now);
+      parts.push(cleanDate(greg) + 'م');
+    } catch (e) { parts.push(toArabicDigits(now.toLocaleDateString())); }
+    return parts.join(' الموافق ');
+  }
+
+  const unitWord = (n, one, two, few, many) => {
+    if (n === 1) return one;
+    if (n === 2) return two;
+    return `${toArabicDigits(n)} ${n >= 3 && n <= 10 ? few : many}`;
+  };
+
+  function indexRow(item, i, page, y) {
+    const maxW = PAGE_W - PAD * 2;
+    const name = item.kind === 'pdf' ? `«${item.title || 'الكتاب'}»، ص${toArabicDigits(item.pageNum)}` : (item.title ? `«${item.title}»` : 'صورة صفحة');
+    return [
+      el('text', { x: PAD + 150, y, w: maxW - 150, h: 60, text: `(${toArabicDigits(i + 1)}) ${name}`, size: 34, align: 'right', lineHeight: 1.5, padding: 0, color: '#1b1b1b', z: 2 }),
+      el('text', { x: PAD, y, w: 140, h: 60, text: `صفحة ${toArabicDigits(page)}`, size: 30, align: 'left', lineHeight: 1.6, padding: 0, color: '#6b5a20', z: 2 }),
+      el('line', { x: PAD, y: y + ROW_H - 12, w: maxW, h: 1, color: '#e4dcc4', z: 1 }),
+    ];
+  }
+
+  function coverPages(items, pageOf) {
+    const maxW = PAGE_W - PAD * 2;
+    const titles = [...new Set(items.map((it) => it.title).filter(Boolean))];
+    const books = new Set(items.map((it) => it.book)).size;
+    const heading = titles.length === 1 ? `«${titles[0]}»` : 'مقتطفات موثّقة';
+    const count = `${unitWord(items.length, 'مقطع واحد', 'مقطعان', 'مقاطع', 'مقطعًا')}`
+      + (books > 1 ? ` من ${unitWord(books, 'كتاب واحد', 'كتابين', 'كتب', 'كتابًا')}` : '');
+    const rowsTotal = items.length;
+    const extraIndexPages = rowsTotal > COVER_ROWS_FIRST ? Math.ceil((rowsTotal - COVER_ROWS_FIRST) / COVER_ROWS_NEXT) : 0;
+    const shift = 1 + extraIndexPages;
+    const first = [
+      el('line', { x: PAD, y: PAD + 20, w: maxW, h: 4, color: '#c9a227', z: 1 }),
+      el('line', { x: PAD, y: PAD + 32, w: maxW, h: 1, color: '#c9a227', z: 1 }),
+      el('text', { x: PAD, y: 250, w: maxW, h: 60, text: titles.length === 1 ? 'مقتطفات موثّقة من كتاب' : 'وثيقة', size: 34, align: 'center', lineHeight: 1.5, padding: 0, color: '#8a6d1a', z: 2, font: 'Cairo' }),
+      el('text', { x: PAD, y: 330, w: maxW, h: 150, text: heading, size: 78, bold: true, align: 'center', lineHeight: 1.45, padding: 0, color: '#111111', z: 2 }),
+      el('text', { x: PAD, y: 560, w: maxW, h: 60, text: `فيها ${count}`, size: 34, align: 'center', lineHeight: 1.5, padding: 0, color: '#444444', z: 2, font: 'Cairo' }),
+      el('text', { x: PAD, y: 630, w: maxW, h: 60, text: todayLine(), size: 28, align: 'center', lineHeight: 1.5, padding: 0, color: '#666666', z: 2, font: 'Cairo' }),
+      el('text', { x: PAD, y: 790, w: maxW, h: 70, text: 'الفهرس', size: 44, bold: true, align: 'right', lineHeight: 1.4, padding: 0, color: '#111111', z: 2 }),
+      el('line', { x: PAD, y: 868, w: maxW, h: 3, color: '#c9a227', z: 1 }),
+    ];
+    const out = [{ id: 'simple-cover', sourcePdfPage: null, bg: '#FFFFFF', elements: first }];
+    let y = 900;
+    let onPage = 0;
+    items.forEach((item, i) => {
+      const cap = out.length === 1 ? COVER_ROWS_FIRST : COVER_ROWS_NEXT;
+      if (onPage >= cap) {
+        out.push({ id: `simple-index-${out.length + 1}`, sourcePdfPage: null, bg: '#FFFFFF', elements: [
+          el('text', { x: PAD, y: PAD + 10, w: maxW, h: 70, text: 'الفهرس (تابع)', size: 40, bold: true, align: 'right', lineHeight: 1.4, padding: 0, color: '#111111', z: 2 }),
+          el('line', { x: PAD, y: PAD + 86, w: maxW, h: 3, color: '#c9a227', z: 1 }),
+        ] });
+        y = PAD + 120;
+        onPage = 0;
+      }
+      out[out.length - 1].elements.push(...indexRow(item, i, pageOf[i] + shift, y));
+      y += ROW_H;
+      onPage += 1;
+    });
+    return out;
+  }
+
+  // رقم الصفحة أسفل كل صفحة (مع الغلاف فقط، حتى يطابق الفهرس)
+  function numberPages(pages) {
+    pages.forEach((pg, i) => {
+      if (i === 0) return;
+      pg.elements.push(el('text', { x: 0, y: PAGE_H - 62, w: PAGE_W, h: 44, text: `— ${toArabicDigits(i + 1)} —`, size: 24, align: 'center', lineHeight: 1.5, padding: 0, color: '#888888', z: 2, font: 'Cairo' }));
+    });
+    return pages;
+  }
+
+  const coverWanted = () => { try { return localStorage.getItem(COVER_KEY) === '1'; } catch (e) { return false; } };
+
   const docItems = () => (S.current ? [...S.items, S.current] : [...S.items]);
   const imageFor = (id) => {
     const m = /^simple-crop-(\d+)$/.exec(id);
@@ -561,7 +649,30 @@ export function initSimple({ onAdvanced } = {}) {
     S.preparing = null;
     say('s-export-status', '');
     $('s-download').hidden = true;
+    $('s-where').hidden = true;
   }
+
+  // «أين الوثيقة؟»: بعد الحفظ نقول للمستخدم بالضبط أين ذهب الملف
+  function showWhere(how) {
+    const name = `«${S.filename}»`;
+    let text;
+    if (how === 'shared') {
+      text = 'أُرسلت الوثيقة إلى التطبيق الذي اخترته (واتساب أو البريد مثلًا). إن أردت نسخة على الموبايل نفسه فاضغط «احفظ الوثيقة على الجهاز» بالأسفل.';
+    } else if (coarse()) {
+      text = `حُفظت باسم ${name} في مجلد «التنزيلات». تجدها في تطبيق «الملفات» على الموبايل، أو من إشعار التنزيل أعلى الشاشة.`;
+    } else {
+      text = `حُفظت باسم ${name} في مجلد «التنزيلات» على جهازك. افتحها من أيقونة التنزيلات في المتصفح، أو من مجلد «التنزيلات» في الكمبيوتر.`;
+    }
+    $('s-where-text').textContent = text;
+    $('s-where').hidden = false;
+  }
+
+  const coverBox = $('s-cover');
+  coverBox.checked = coverWanted();
+  coverBox.addEventListener('change', () => {
+    try { localStorage.setItem(COVER_KEY, coverBox.checked ? '1' : '0'); } catch (e) { /* */ }
+    if (S.current || S.items.length) composeDocument();
+  });
 
   const titleInput = $('s-title');
   titleInput.addEventListener('change', () => {
@@ -589,7 +700,10 @@ export function initSimple({ onAdvanced } = {}) {
   function composeDocument() {
     resetExport();
     const items = docItems();
-    const pages = layoutPages(items);
+    const pageOf = [];
+    let pages = layoutPages(items, pageOf);
+    const withCover = items.length > 1 && $('s-cover').checked;
+    if (withCover) pages = numberPages([...coverPages(items, pageOf), ...pages]);
     S.pages = pages;
     S.page = pages[0];
     const previews = pages.map((pg, i) => {
@@ -602,12 +716,12 @@ export function initSimple({ onAdvanced } = {}) {
     $('s-preview').replaceChildren(...previews);
     $('s-preview').dataset.pages = String(pages.length);
     const n = items.length;
-    $('s-count').hidden = n < 2;
     $('s-new-doc').hidden = n < 2;
-    if (n > 1) {
-      const pagesTxt = pages.length > 1 ? ` في ${toArabicDigits(pages.length)} صفحات` : '';
-      $('s-count').textContent = `الوثيقة فيها ${toArabicDigits(n)} مقاطع${pagesTxt}.`;
-    }
+    $('s-cover-row').hidden = n < 2;
+    // عدّاد ظاهر دائمًا: كم صفحة وكم مقطع
+    const pagesTxt = unitWord(pages.length, 'صفحة واحدة', 'صفحتان', 'صفحات', 'صفحة');
+    const itemsTxt = unitWord(n, 'مقطع واحد', 'مقطعان', 'مقاطع', 'مقطعًا');
+    $('s-count').textContent = `الوثيقة الآن: ${pagesTxt}${withCover ? ' (منها صفحة الغلاف)' : ''}، فيها ${itemsTxt}.`;
     const cur = items[items.length - 1];
     let base = cur.kind === 'pdf' ? `${cur.title || 'كتاب'} ص${toArabicDigits(cur.pageNum)}` : (cur.title || 'صورة');
     if (n > 1) base = `${items[0].title || 'مقتطفات'} - ${toArabicDigits(n)} مقاطع`;
@@ -646,6 +760,7 @@ export function initSimple({ onAdvanced } = {}) {
           if (await shareBlob(blob, S.filename, S.filename.replace(/\.pdf$/, ''))) {
             done('تم الإرسال.');
             $('s-download').hidden = false;
+            showWhere('shared');
             return;
           }
         } catch (err) {
@@ -659,6 +774,7 @@ export function initSimple({ onAdvanced } = {}) {
       }
       download(blob, S.filename);
       done('تم حفظ الوثيقة في التنزيلات.');
+      showWhere('saved');
     } catch (err) {
       console.warn('[tawtheeq simple] export', err);
       say('s-export-status', 'تعذّر تجهيز الوثيقة. ارجع خطوة وجرّب مرة أخرى.', 'error');
@@ -671,6 +787,7 @@ export function initSimple({ onAdvanced } = {}) {
     try {
       download(await getBlob(), S.filename);
       done('تم حفظ الوثيقة في التنزيلات.');
+      showWhere('saved');
     } catch (err) {
       say('s-export-status', 'تعذّر تجهيز الوثيقة. ارجع خطوة وجرّب مرة أخرى.', 'error');
     }
