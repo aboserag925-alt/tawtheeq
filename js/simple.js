@@ -90,7 +90,10 @@ function cleanName(fileName) {
 
 const isPdf = (file) => file.type === 'application/pdf' || /\.pdf$/i.test(file.name || '');
 const isImage = (file) => /^image\//.test(file.type || '') || /\.(jpe?g|png|webp|gif|bmp|heic)$/i.test(file.name || '');
-const coarse = () => !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
+const coarseNow = () => !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
+// نقرّر مرة واحدة عند الفتح: الموبايل يبقى موبايل حتى لو استُخدمت لوحة مفاتيح أثناء الكتابة
+let touchDevice = null;
+const coarse = () => (touchDevice ??= coarseNow());
 
 export function initSimple({ onAdvanced } = {}) {
   const S = {
