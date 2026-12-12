@@ -200,18 +200,6 @@ html[data-mode="simple"] body { overscroll-behavior: auto; }
 .sprivacy svg { flex: none; color: #9fe3bd; margin-top: 2px; }
 .sprivacy b { color: #e6f4ec; }
 
-/* ---------- غلاف وفهرس (الخطوة ٣) ---------- */
-.scover {
-  display: flex; align-items: center; gap: 12px; width: 100%; max-width: 420px; box-sizing: border-box;
-  padding: 10px 14px; min-height: 56px; border-radius: 14px; cursor: pointer;
-  border: 1px solid var(--line); background: rgba(16,29,24,.6);
-  font-size: 18px; color: var(--text); text-align: start;
-}
-.scover[hidden] { display: none; }
-.scover input { flex: none; width: 26px; height: 26px; accent-color: var(--gold); cursor: pointer; margin: 0; }
-.scover:has(input:checked) { border-color: var(--gold); }
-.scover:focus-within { outline: 2px solid var(--gold); outline-offset: 2px; }
-
 /* ---------- «أين الوثيقة؟» بعد الحفظ ---------- */
 .swhere {
   width: 100%; max-width: 420px; box-sizing: border-box; padding: 12px 16px;
