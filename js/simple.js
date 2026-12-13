@@ -90,7 +90,10 @@ function cleanName(fileName) {
 
 const isPdf = (file) => file.type === 'application/pdf' || /\.pdf$/i.test(file.name || '');
 const isImage = (file) => /^image\//.test(file.type || '') || /\.(jpe?g|png|webp|gif|bmp|heic)$/i.test(file.name || '');
-const coarse = () => !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
+const coarseNow = () => !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
+// نقرّر مرة واحدة عند الفتح: الموبايل يبقى موبايل حتى لو استُخدمت لوحة مفاتيح أثناء الكتابة
+let touchDevice = null;
+const coarse = () => (touchDevice ??= coarseNow());
 
 export function initSimple({ onAdvanced } = {}) {
   const S = {
@@ -549,6 +552,12 @@ export function initSimple({ onAdvanced } = {}) {
     return pages;
   }
 
+  const unitWord = (n, one, two, few, many) => {
+    if (n === 1) return one;
+    if (n === 2) return two;
+    return `${toArabicDigits(n)} ${n >= 3 && n <= 10 ? few : many}`;
+  };
+
   const docItems = () => (S.current ? [...S.items, S.current] : [...S.items]);
   const imageFor = (id) => {
     const m = /^simple-crop-(\d+)$/.exec(id);
@@ -561,7 +570,24 @@ export function initSimple({ onAdvanced } = {}) {
     S.preparing = null;
     say('s-export-status', '');
     $('s-download').hidden = true;
+    $('s-where').hidden = true;
   }
+
+  // «أين الوثيقة؟»: بعد الحفظ نقول للمستخدم بالضبط أين ذهب الملف
+  function showWhere(how) {
+    const name = `«${S.filename}»`;
+    let text;
+    if (how === 'shared') {
+      text = 'أُرسلت الوثيقة إلى التطبيق الذي اخترته (واتساب أو البريد مثلًا). إن أردت نسخة على الموبايل نفسه فاضغط «احفظ الوثيقة على الجهاز» بالأسفل.';
+    } else if (coarse()) {
+      text = `حُفظت باسم ${name} في مجلد «التنزيلات». تجدها في تطبيق «الملفات» على الموبايل، أو من إشعار التنزيل أعلى الشاشة.`;
+    } else {
+      text = `حُفظت باسم ${name} في مجلد «التنزيلات» على جهازك. افتحها من أيقونة التنزيلات في المتصفح، أو من مجلد «التنزيلات» في الكمبيوتر.`;
+    }
+    $('s-where-text').textContent = text;
+    $('s-where').hidden = false;
+  }
+
 
   const titleInput = $('s-title');
   titleInput.addEventListener('change', () => {
@@ -602,12 +628,11 @@ export function initSimple({ onAdvanced } = {}) {
     $('s-preview').replaceChildren(...previews);
     $('s-preview').dataset.pages = String(pages.length);
     const n = items.length;
-    $('s-count').hidden = n < 2;
     $('s-new-doc').hidden = n < 2;
-    if (n > 1) {
-      const pagesTxt = pages.length > 1 ? ` في ${toArabicDigits(pages.length)} صفحات` : '';
-      $('s-count').textContent = `الوثيقة فيها ${toArabicDigits(n)} مقاطع${pagesTxt}.`;
-    }
+    // عدّاد ظاهر دائمًا: كم صفحة وكم مقطع
+    const pagesTxt = unitWord(pages.length, 'صفحة واحدة', 'صفحتان', 'صفحات', 'صفحة');
+    const itemsTxt = unitWord(n, 'مقطع واحد', 'مقطعان', 'مقاطع', 'مقطعًا');
+    $('s-count').textContent = `الوثيقة الآن: ${pagesTxt}، فيها ${itemsTxt}.`;
     const cur = items[items.length - 1];
     let base = cur.kind === 'pdf' ? `${cur.title || 'كتاب'} ص${toArabicDigits(cur.pageNum)}` : (cur.title || 'صورة');
     if (n > 1) base = `${items[0].title || 'مقتطفات'} - ${toArabicDigits(n)} مقاطع`;
@@ -646,6 +671,7 @@ export function initSimple({ onAdvanced } = {}) {
           if (await shareBlob(blob, S.filename, S.filename.replace(/\.pdf$/, ''))) {
             done('تم الإرسال.');
             $('s-download').hidden = false;
+            showWhere('shared');
             return;
           }
         } catch (err) {
@@ -659,6 +685,7 @@ export function initSimple({ onAdvanced } = {}) {
       }
       download(blob, S.filename);
       done('تم حفظ الوثيقة في التنزيلات.');
+      showWhere('saved');
     } catch (err) {
       console.warn('[tawtheeq simple] export', err);
       say('s-export-status', 'تعذّر تجهيز الوثيقة. ارجع خطوة وجرّب مرة أخرى.', 'error');
@@ -671,6 +698,7 @@ export function initSimple({ onAdvanced } = {}) {
     try {
       download(await getBlob(), S.filename);
       done('تم حفظ الوثيقة في التنزيلات.');
+      showWhere('saved');
     } catch (err) {
       say('s-export-status', 'تعذّر تجهيز الوثيقة. ارجع خطوة وجرّب مرة أخرى.', 'error');
     }

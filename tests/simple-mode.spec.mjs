@@ -139,8 +139,11 @@ test.describe('الوضع المبسّط', () => {
 
     await page.click('#s-next');
     await expect(page.locator('#s-step-3')).toBeVisible();
-    await expect(page.locator('#s-count')).toBeHidden();
+    await expect(page.locator('#s-count')).toHaveText('الوثيقة الآن: صفحة واحدة، فيها مقطع واحد.');
     await Promise.all([page.waitForEvent('download'), page.click('#s-export')]);
+    // بعد الحفظ: «أين الوثيقة؟» باسم الملف
+    await expect(page.locator('#s-where')).toBeVisible();
+    await expect(page.locator('#s-where-text')).toContainText('التنزيلات');
     await page.click('#s-again');
     await expect(page.locator('#s-step-2')).toBeVisible();
     await expect(page.locator('#s-rect')).toBeHidden();
@@ -163,7 +166,7 @@ test.describe('الوضع المبسّط', () => {
         await expect(page.locator('#s-step-2')).toBeVisible();
       }
     }
-    await expect(page.locator('#s-count')).toContainText('٣ مقاطع');
+    await expect(page.locator('#s-count')).toContainText('فيها ٣ مقاطع');
     const texts = await page.evaluate(() => globalThis.__tawtheeqSimple.state.pages.flatMap((p) => p.elements.filter((e) => e.type === 'text').map((e) => e.text)));
     expect(texts).toEqual(['المصدر: «sample book 2»، ص١', 'المصدر: «sample book 2»، ص٢', 'المصدر: «sample book 2»، ص٢']);
     const nPages = await page.locator('#s-preview canvas').count();
@@ -181,8 +184,14 @@ test.describe('الوضع المبسّط', () => {
 
     // وثيقة جديدة: المقطع الحالي وحده
     await page.click('#s-new-doc');
-    await expect(page.locator('#s-count')).toBeHidden();
+    await expect(page.locator('#s-count')).toContainText('مقطع واحد');
     await expect(page.locator('#s-preview canvas')).toHaveCount(1);
+  });
+
+  test('طمأنة الخصوصية في أول خطوة', async ({ page }) => {
+    await open(page);
+    await expect(page.locator('#s-privacy')).toBeVisible();
+    await expect(page.locator('#s-privacy')).toContainText('على جهازك');
   });
 
   test('لفّ صورة الكاميرا ربع دورة', async ({ page }) => {

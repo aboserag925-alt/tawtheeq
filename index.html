@@ -42,6 +42,10 @@
       <input type="file" id="s-file" accept="application/pdf,.pdf,image/*" hidden />
       <input type="file" id="s-camera-file" accept="image/*" capture="environment" hidden />
       <p class="sstep__status" id="s-open-status" role="status"></p>
+      <p class="sprivacy" id="s-privacy">
+        <svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M6 10.5h12a1 1 0 0 1 1 1V20a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1v-8.5a1 1 0 0 1 1-1Zm2 0V7.5a4 4 0 0 1 8 0v3M12 14.5v3"/></svg>
+        <span><b>كتبك تبقى على جهازك.</b> التطبيق لا يرفع أي كتاب أو صورة إلى أي مكان، وكل شيء يتم داخل الموبايل أو الكمبيوتر نفسه.</span>
+      </p>
     </div>
 
     <div class="sstep sstep--mark" id="s-step-2" hidden>
@@ -75,13 +79,17 @@
       <h1 tabindex="-1">احفظ الوثيقة</h1>
       <p class="sstep__say" id="s-export-say">اضغط الزر لتحفظ الوثيقة على جهازك، جاهزة للطباعة.</p>
       <div class="spreview" id="s-preview"></div>
-      <p class="sstep__count" id="s-count" hidden></p>
+      <p class="sstep__count" id="s-count"></p>
       <label class="stitle" id="s-title-row">
         <span>اسم الكتاب في سطر المصدر</span>
         <input type="text" id="s-title" autocomplete="off" enterkeyhint="done" />
       </label>
       <button type="button" class="sbtn" id="s-export">احفظ الوثيقة</button>
       <p class="sstep__status" id="s-export-status" role="status"></p>
+      <div class="swhere" id="s-where" hidden role="note">
+        <b>أين الوثيقة؟</b>
+        <p id="s-where-text"></p>
+      </div>
       <button type="button" class="slink" id="s-download" hidden>احفظ الوثيقة على الجهاز</button>
       <button type="button" class="salt" id="s-again">أضف مقطعًا آخر للوثيقة</button>
       <button type="button" class="slink slink--quiet" id="s-new-doc" hidden>ابدأ وثيقة جديدة بهذا المقطع فقط</button>
