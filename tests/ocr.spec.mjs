@@ -109,12 +109,13 @@ test.describe('التعرّف الضوئي على النص العربي (OCR)', 
         setTimeout(resolve, 5000);
       });
     });
-    const cached = await page.evaluate(async () => {
+    // ملفات الـ OCR الكبيرة تُخزَّن في الخلفية بعد تثبيت التطبيق، لا أثناء فتحه
+    const cachedOcr = () => page.evaluate(async () => {
       const keys = await caches.keys();
       const cache = await caches.open(keys.find((k) => k.startsWith('tawtheeq:')));
-      return (await cache.keys()).map((r) => r.url).filter((u) => u.includes('vendor/tesseract/'));
+      return (await cache.keys()).map((r) => r.url).filter((u) => u.includes('vendor/tesseract/')).length;
     });
-    expect(cached.length).toBeGreaterThanOrEqual(5);
+    await expect.poll(cachedOcr, { timeout: 60000 }).toBeGreaterThanOrEqual(5);
     await context.setOffline(true);
     try {
       await page.reload();

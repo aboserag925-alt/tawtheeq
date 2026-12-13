@@ -1,7 +1,15 @@
 import { createProject, loadStoredProject } from './state.js';
 import { ensureFonts } from './fonts.js';
-import { initApp } from './panels.js';
 import { initSimple, setMode } from './simple.js';
+
+// الخدمة اللي بتخزّن التطبيق للعمل بدون إنترنت: نسجّلها بدري (بعد ما الصفحة الأولى تحمّل)
+// عشان من تاني فتحة التطبيق يفتح من الجهاز نفسه من غير ما يستنى الشبكة.
+function registerServiceWorker() {
+  if (!('serviceWorker' in navigator) || !location.protocol.startsWith('http')) return;
+  navigator.serviceWorker.register('./sw.js').catch((err) => console.warn('sw', err));
+}
+if (document.readyState === 'complete') registerServiceWorker();
+else window.addEventListener('load', registerServiceWorker, { once: true });
 
 let appReady = null;
 // الوضع المبسّط يشتغل فورًا، من غير ما يستنى تحميل المحرّر
@@ -11,13 +19,17 @@ const simple = initSimple({
 globalThis.__tawtheeqSimple = simple;
 
 async function boot() {
+  // المحرّر المتقدم (ومعه مكتبة PDF والسكانر والـ OCR) يُحمَّل بعد ظهور الوضع المبسّط
+  // بدل ما يأخّر أول شاشة.
+  const panels = import('./panels.js');
+  const storedP = loadStoredProject();
   try {
     await ensureFonts();
   } catch (err) {
     console.warn('fonts', err);
   }
 
-  const stored = await loadStoredProject();
+  const [{ initApp }, stored] = await Promise.all([panels, storedP]);
   const project = stored && Array.isArray(stored.pages) && stored.pages.length ? stored : createProject();
   const app = initApp(project);
   globalThis.__tawtheeq = app;
@@ -43,10 +55,6 @@ async function boot() {
   window.addEventListener('resize', onResize);
   window.addEventListener('orientationchange', onResize);
 
-  if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
-    navigator.serviceWorker.register('./sw.js').catch((err) => console.warn('sw', err));
-  }
-
   const aboutBtn = document.getElementById('btn-about');
   const aboutDlg = document.getElementById('about-dialog');
   if (aboutBtn && aboutDlg && typeof aboutDlg.showModal === 'function') {
@@ -59,6 +67,11 @@ async function boot() {
   if (simpleBtn) simpleBtn.addEventListener('click', () => setMode('simple'));
 
   document.body.dataset.ready = '1';
+
+  // بعد ما التطبيق يجهز: نكمّل تخزين الملفات الكبيرة (OCR وخطوط PDF) في الخلفية للعمل بدون إنترنت
+  if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
+    navigator.serviceWorker.ready.then((reg) => reg.active && reg.active.postMessage('warm')).catch(() => {});
+  }
 }
 
 appReady = boot().then(() => globalThis.__tawtheeq);

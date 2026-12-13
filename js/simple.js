@@ -1,13 +1,24 @@
 // الوضع المبسّط: ثلاث خطوات وزر واحد في كل خطوة.
 // ١. افتح الكتاب (PDF أو صورة/كاميرا)  ٢. علّم المقطع (مربع واحد بالسحب)  ٣. صدّر (PDF مقاس A4 + مشاركة/تنزيل)
 // يعمل مستقلًا عن المشروع المفتوح في الأدوات المتقدمة: لا يغيّر صفحاته ولا الكتاب المفتوح فيها.
-import * as pdfjs from '../vendor/pdfjs/pdf.min.mjs';
 import { PAGE_W, PAGE_H, el, toArabicDigits } from './state.js';
 import { renderToCanvas } from './render.js';
 import { projectToPdf, download, shareBlob } from './export.js';
 
-if (!pdfjs.GlobalWorkerOptions.workerSrc) {
-  pdfjs.GlobalWorkerOptions.workerSrc = new URL('../vendor/pdfjs/pdf.worker.min.mjs', import.meta.url).toString();
+// مكتبة PDF كبيرة (~1.7 ميجا مع الـ worker)، فلا تُحمَّل إلا عند فتح كتاب PDF،
+// حتى تظهر الشاشة الأولى وتشتغل أزرارها بسرعة على الموبايل.
+let pdfjsPromise = null;
+function loadPdfjs() {
+  if (!pdfjsPromise) {
+    pdfjsPromise = import('../vendor/pdfjs/pdf.min.mjs').then((pdfjs) => {
+      if (!pdfjs.GlobalWorkerOptions.workerSrc) {
+        pdfjs.GlobalWorkerOptions.workerSrc = new URL('../vendor/pdfjs/pdf.worker.min.mjs', import.meta.url).toString();
+      }
+      return pdfjs;
+    });
+    pdfjsPromise.catch(() => { pdfjsPromise = null; });
+  }
+  return pdfjsPromise;
 }
 const CMAP = new URL('../vendor/pdfjs/cmaps/', import.meta.url).toString();
 const STD = new URL('../vendor/pdfjs/standard_fonts/', import.meta.url).toString();
@@ -215,6 +226,7 @@ export function initSimple({ onAdvanced } = {}) {
     try {
       if (isPdf(file)) {
         const data = new Uint8Array(await file.arrayBuffer());
+        const pdfjs = await loadPdfjs();
         const pdf = await pdfjs.getDocument({ data, cMapUrl: CMAP, cMapPacked: true, standardFontDataUrl: STD, isEvalSupported: false }).promise;
         if (ticket !== S.ticket) { pdf.destroy(); return; }
         release();

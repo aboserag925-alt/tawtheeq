@@ -1,4 +1,13 @@
-// Versioned, complete offline cache. Bump VERSION when changing application assets.
+// Versioned offline cache. Bump VERSION when changing application assets.
+// The build (scripts/build-pwa.mjs) fills FILES with every asset and HASHES with each file's hash.
+//
+// Startup speed on phones (the Play Store app opens this site):
+// - install caches only the CORE files of the app shell (~1 MB), a few at a
+//   time so the page itself is not starved of bandwidth, instead of all ~13 MB at once;
+// - the heavy EXTRA files (PDF reader, OCR, searchable-PDF fonts, cmaps) are cached afterwards in the
+//   background, two at a time, when the page asks for it ('warm'), and on first use;
+// - files whose hash did not change since the previous version are copied from the old cache instead
+//   of being downloaded again after every update.
 const VERSION = 'v10-simple';
 const PREFIX = 'tawtheeq:' + self.registration.scope + ':';
 const CACHE = PREFIX + VERSION;
@@ -234,14 +243,67 @@ const FILES = [
   "vendor/tesseract/tesseract.esm.min.js",
   "vendor/tesseract/worker.min.js"
 ];
-const urls = FILES.map(path => new URL(path, self.registration.scope).href);
-const allowed = new Set(urls);
-const index = new URL('index.html', self.registration.scope).href;
+const HASHES = {};
+const EXTRA_PREFIXES = ['vendor/pdfjs/', 'vendor/tesseract/', 'vendor/harfbuzzjs/', 'fonts/pdf/', 'privacy.html'];
+const isExtra = path => EXTRA_PREFIXES.some(p => path.startsWith(p));
+// the PDF reader first: it is what a new user needs right after the first screen
+const EXTRA = FILES.filter(isExtra).sort((a, b) => /^vendor\/pdfjs\/pdf/.test(b) - /^vendor\/pdfjs\/pdf/.test(a));
+const scope = self.registration.scope;
+const toUrl = path => new URL(path, scope).href;
+const allowed = new Set(FILES.map(toUrl));
+const index = toUrl('index.html');
+const HASH_KEY = toUrl('__tawtheeq-hashes.json');
+
+async function previousCaches() {
+  const out = [];
+  for (const key of await caches.keys()) {
+    if (!key.startsWith(PREFIX) || key === CACHE) continue;
+    const cache = await caches.open(key);
+    const res = await cache.match(HASH_KEY);
+    let hashes = {};
+    try { if (res) hashes = await res.json(); } catch (err) { /* old cache without hashes */ }
+    out.push({ cache, hashes });
+  }
+  return out;
+}
+
+// Copy an unchanged file from an older cache; returns true when it did.
+async function reuse(cache, path, old) {
+  const hash = HASHES[path];
+  if (!hash) return false;
+  for (const prev of old) {
+    if (prev.hashes[path] !== hash) continue;
+    const res = await prev.cache.match(toUrl(path));
+    if (res) { await cache.put(toUrl(path), res); return true; }
+  }
+  return false;
+}
+
+async function download(cache, path) {
+  const res = await fetch(new Request(toUrl(path), { cache: 'reload' }));
+  if (!res.ok) throw new Error('offline cache: ' + path + ' ' + res.status);
+  await cache.put(toUrl(path), res);
+}
+
+async function pool(items, limit, task) {
+  let next = 0;
+  const worker = async () => { while (next < items.length) await task(items[next++]); };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+}
+
 self.addEventListener('install', event => {
   event.waitUntil((async () => {
     const cache = await caches.open(CACHE);
     try {
-      await cache.addAll(urls.map(url => new Request(url, {cache: 'reload'})));
+      const old = await previousCaches();
+      // Unchanged files (core and extra) come from the old cache for free.
+      const fetchCore = [];
+      for (const path of FILES) {
+        if (await reuse(cache, path, old)) continue;
+        if (!isExtra(path)) fetchCore.push(path);
+      }
+      await pool(fetchCore, 4, path => download(cache, path));
+      await cache.put(HASH_KEY, new Response(JSON.stringify(HASHES), { headers: { 'content-type': 'application/json' } }));
     } catch (err) {
       await caches.delete(CACHE);
       throw err;
@@ -256,15 +318,40 @@ self.addEventListener('activate', event => {
     await self.clients.claim();
   })());
 });
+
+// Background fill of the heavy files; each launch resumes where the last one stopped.
+let warming = null;
+function warm() {
+  if (!warming) {
+    warming = (async () => {
+      const cache = await caches.open(CACHE);
+      const missing = [];
+      for (const path of EXTRA) if (!(await cache.match(toUrl(path)))) missing.push(path);
+      await pool(missing, 2, path => download(cache, path).catch(err => console.warn(err)));
+    })().finally(() => { warming = null; });
+  }
+  return warming;
+}
+self.addEventListener('message', event => {
+  if (event.data === 'warm') event.waitUntil(warm());
+});
+
 self.addEventListener('fetch', event => {
   const req = event.request;
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
-  if (req.mode === 'navigate' && (url.pathname === new URL(self.registration.scope).pathname || url.pathname === new URL(index).pathname)) {
+  if (req.mode === 'navigate' && (url.pathname === new URL(scope).pathname || url.pathname === new URL(index).pathname)) {
     event.respondWith(caches.open(CACHE).then(async cache => (await cache.match(index)) || fetch(req)));
     return;
   }
   if (!allowed.has(url.href)) return;
-  event.respondWith(caches.open(CACHE).then(async cache => (await cache.match(req)) || fetch(req)));
+  event.respondWith(caches.open(CACHE).then(async cache => {
+    const hit = await cache.match(req);
+    if (hit) return hit;
+    const res = await fetch(req);
+    // a heavy file used before the background fill reached it: keep it for offline use
+    if (res.status === 200) event.waitUntil(cache.put(req, res.clone()).catch(() => {}));
+    return res;
+  }));
 });
