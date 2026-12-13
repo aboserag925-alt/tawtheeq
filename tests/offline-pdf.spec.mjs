@@ -12,7 +12,8 @@ test('fresh offline install can open a new PDF without third-party traffic', asy
   await page.waitForSelector('body[data-ready="1"]');
   await page.evaluate(() => navigator.serviceWorker.ready.then(() => true));
   await expect.poll(() => page.evaluate(() => Boolean(navigator.serviceWorker.controller)), { timeout: 30000 }).toBe(true);
-  const missing = await page.evaluate(async () => {
+  // الملفات الأساسية تُخزَّن عند التثبيت، والكبيرة (cmaps وخطوط PDF وharfbuzz) تُكمَّل في الخلفية
+  const missingOffline = () => page.evaluate(async () => {
     const keys = await caches.keys();
     const key = keys.find(k => k.startsWith('tawtheeq:') && k.includes(':build-'));
     if (!key) return ['cache missing'];
@@ -21,7 +22,7 @@ test('fresh offline install can open a new PDF without third-party traffic', asy
     const found = await Promise.all(paths.map(p => cache.match(new URL(p, document.baseURI).href)));
     return paths.filter((_, i) => !found[i]);
   });
-  expect(missing).toEqual([]);
+  await expect.poll(missingOffline, { timeout: 60000 }).toEqual([]);
   await context.setOffline(true);
   try {
     await page.reload();

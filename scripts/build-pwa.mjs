@@ -25,8 +25,15 @@ async function walk(dir) {
 }
 const all = (await walk('')).filter(p=>p!=='sw.js').sort();
 const hash = createHash('sha256').update(source);
-for(const path of all) hash.update(path).update(await readFile(join('dist',path)));
+const hashes = {};
+for(const path of all) {
+  const bytes = await readFile(join('dist',path));
+  hash.update(path).update(bytes);
+  // per-file hash: an update re-downloads only the files that changed
+  hashes[path] = createHash('sha256').update(bytes).digest('hex').slice(0,16);
+}
 const version='build-'+hash.digest('hex').slice(0,20);
-const sw=source.replace(old[0],'const FILES = '+JSON.stringify(all,null,2)+';').replace(/const VERSION = '[^']+';/, "const VERSION = '"+version+"';");
+if (!source.includes('const HASHES = {};')) throw Error('HASHES placeholder missing in sw.js');
+const sw=source.replace(old[0],'const FILES = '+JSON.stringify(all,null,2)+';').replace('const HASHES = {};', 'const HASHES = '+JSON.stringify(hashes)+';').replace(/const VERSION = '[^']+';/, "const VERSION = '"+version+"';");
 await writeFile('dist/sw.js',sw);
 console.log('Offline build:', version, all.length, 'assets');
