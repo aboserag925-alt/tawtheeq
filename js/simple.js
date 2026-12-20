@@ -123,6 +123,9 @@ export function initSimple({ onAdvanced } = {}) {
     pages: null,
     book: 0,          // رقم الكتاب المفتوح (لتعديل اسمه في كل مقاطعه)
     rot: 0,           // لفّ صفحة الـPDF بالدرجات
+    zoom: 1,          // معامل التكبير حول «ملء العرض» (١ = العرض الافتراضي)
+    fit: null,        // آخر حساب: ملء العرض وملء الصفحة
+    sourcePage: 0,    // رقم الصفحة الذي يكتبه المستخدم لصورة صفحة
     blob: null,
     preparing: null,
     filename: '',
@@ -184,9 +187,9 @@ export function initSimple({ onAdvanced } = {}) {
   // على الموبايل: زر كاميرا مستقل وواضح، بدل ما يدوّر المستخدم عليه جوّه قائمة اختيار الملف
   if (coarse()) {
     $('s-camera').hidden = false;
-    $('s-open-say').textContent = 'اختر ملف الكتاب من جهازك، أو صوّر الصفحة بالكاميرا.';
+    $('s-open-say').textContent = 'الكتاب عندك على الجهاز، أو صوّر صفحة بالكاميرا.';
   } else {
-    $('s-open-say').textContent = 'اختر ملف الكتاب أو صورة الصفحة من جهازك.';
+    $('s-open-say').textContent = 'ملف الكتاب من جهازك، أو صورة صفحة.';
   }
 
   // «أكمل في كتابك»: آخر كتاب مفتوح يرجع بضغطة، على نفس الصفحة
@@ -229,12 +232,20 @@ export function initSimple({ onAdvanced } = {}) {
         const pdfjs = await loadPdfjs();
         const pdf = await pdfjs.getDocument({ data, cMapUrl: CMAP, cMapPacked: true, standardFontDataUrl: STD, isEvalSupported: false }).promise;
         if (ticket !== S.ticket) { pdf.destroy(); return; }
+        // اسم الكتاب من بيانات الملف نفسه إن وُجد، وإلا من اسم الملف (ويبقى قابلًا للتعديل)
+        S.metaTitle = '';
+        try {
+          const md = await pdf.getMetadata();
+          const raw = md && md.info && typeof md.info.Title === 'string' ? md.info.Title.trim() : '';
+          if (raw && raw.length > 1 && !/^(untitled|document|بدون عنوان)$/i.test(raw)) S.metaTitle = raw.replace(/\s+/g, ' ');
+        } catch (e) { /* لا بيانات وصفية */ }
         release();
         S.kind = 'pdf';
         S.pdf = pdf;
         S.numPages = pdf.numPages;
         S.pageNum = 1;
       } else if (isImage(file)) {
+        S.metaTitle = '';
         const bitmap = await decodeImage(file);
         if (ticket !== S.ticket) return;
         release();
@@ -246,11 +257,12 @@ export function initSimple({ onAdvanced } = {}) {
         say('s-open-status', 'هذا الملف ليس كتابًا ولا صورة. اختر ملفًا آخر.', 'error');
         return;
       }
-      S.name = resume ? (resume.title || cleanName(resume.name)) : cleanName(file.name);
+      S.name = resume ? (resume.title || cleanName(resume.name)) : (S.metaTitle || cleanName(file.name));
       S.book = ticket;
       S.rot = 0;
       if (resume && S.kind === 'pdf') S.pageNum = Math.max(1, Math.min(S.numPages, Number(resume.pageNum) || 1));
       S.rect = null;
+      S.sourcePage = 0;
       say('s-open-status', '');
       if (!resume) {
         last = { name: file.name || '', title: S.name, kind: S.kind, pageNum: 1, file };
@@ -261,6 +273,8 @@ export function initSimple({ onAdvanced } = {}) {
       } else {
         last = resume;
       }
+      // لفّ الصفحة يخصّ صور الكاميرا وصفحات الـPDF المائلة؛ على الكمبيوتر مع كتاب عادي لا داعي له
+      $('s-rotate').hidden = S.kind === 'pdf' && !coarse();
       showResume();
       updatePager();
       updateRect();
@@ -327,9 +341,16 @@ export function initSimple({ onAdvanced } = {}) {
     const pageNum = S.pageNum;
     const src = await sourceSize();
     if (ticket !== S.ticket || pageNum !== S.pageNum) return;
-    const availW = Math.max(160, view.clientWidth - 4);
-    const availH = Math.max(240, view.clientHeight - 4);
-    const k = Math.min(availW / src.w, availH / src.h);
+    const availW = Math.max(160, view.clientWidth - 8);
+    const availH = Math.max(240, view.clientHeight - 8);
+    // ملء العرض أولًا: على اللابتوب كانت الصفحة كلها تُصغَّر لتدخل الارتفاع فيصير النص غير مقروء.
+    // على اللمس نعرض الصفحة كاملة (التمرير داخل الصفحة يتعارض مع سحب المربع)، والتكبير متاح بزر.
+    const fitW = availW / src.w;
+    const fitPage = Math.min(fitW, availH / src.h);
+    const base = coarse() ? fitPage : fitW;
+    S.fit = { fitW, fitPage };
+    const k = Math.min(Math.max(base * S.zoom, fitPage), fitW * 4);
+    updateZoom();
     const cssW = Math.max(1, Math.floor(src.w * k));
     const cssH = Math.max(1, Math.floor(src.h * k));
     const dpr = Math.min(window.devicePixelRatio || 1, 2.5);
@@ -353,7 +374,34 @@ export function initSimple({ onAdvanced } = {}) {
     }
     view.dataset.ready = '1';
     updateRect();
+    if (S.rect) {
+      const top = rectEl.offsetTop - 24;
+      if (top > view.scrollTop || top + rectEl.offsetHeight < view.scrollTop) view.scrollTop = Math.max(0, top);
+    }
   }
+
+  // أزرار التكبير: تعمل حول «ملء العرض»، و«الصفحة كاملة» ترجع لأصغر مقاس يظهر الصفحة كلها
+  function updateZoom() {
+    const z = $('s-zoom');
+    if (!z) return;
+    z.hidden = !(S.pdf || S.bitmap);
+    if (!S.fit) return;
+    $('s-zoom-in').disabled = S.zoom >= 3.9;
+    $('s-zoom-out').disabled = S.zoom <= S.fit.fitPage / S.fit.fitW + 0.001;
+  }
+  async function zoomBy(mult) {
+    if (!S.fit) return;
+    S.zoom = Math.min(4, Math.max(S.fit.fitPage / S.fit.fitW, S.zoom * mult));
+    await drawView();
+  }
+  $('s-zoom-in').addEventListener('click', () => zoomBy(1.25));
+  $('s-zoom-out').addEventListener('click', () => zoomBy(1 / 1.25));
+  $('s-zoom-fit').addEventListener('click', async () => {
+    if (!S.fit) return;
+    S.zoom = S.fit.fitPage / S.fit.fitW;
+    await drawView();
+    view.scrollTop = 0;
+  });
 
   let drag = null;
   function updateRect() {
@@ -518,7 +566,9 @@ export function initSimple({ onAdvanced } = {}) {
 
   function sourceText(item) {
     const title = item.title ? `«${item.title}»` : 'الكتاب';
-    return `المصدر: ${title}، ص${toArabicDigits(item.pageNum)}`;
+    // صورة الصفحة ليس لها عدّاد صفحات؛ رقمها يكتبه المستخدم أو يُترك بلا رقم
+    const page = Number(item.pageNum) > 0 ? `، ص${toArabicDigits(item.pageNum)}` : '';
+    return `المصدر: ${title}${page}`;
   }
 
   // ترصّ المقاطع من أعلى الصفحة لأسفل، وتبدأ صفحة جديدة لما المقطع ما يكفيش
@@ -536,7 +586,7 @@ export function initSimple({ onAdvanced } = {}) {
     };
     flush();
     items.forEach((item, i) => {
-      const withSource = item.kind === 'pdf';
+      const withSource = true;
       const extra = withSource ? SRC_H + 14 : 0;
       const ratio = item.img.naturalWidth / item.img.naturalHeight || 1;
       const fullH = PAGE_H - PAD * 2 - extra;
@@ -613,13 +663,35 @@ export function initSimple({ onAdvanced } = {}) {
   });
   titleInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') titleInput.blur(); });
 
+  // رقم الصفحة لصورة صفحة مصوّرة: يكتبه المستخدم لأن الصورة ليس فيها عدّاد صفحات
+  const pageInputEl = $('s-source-page');
+  pageInputEl.addEventListener('change', () => {
+    const n = Math.max(0, Math.round(Number(fromArabicDigits(pageInputEl.value)) || 0));
+    pageInputEl.value = n ? toArabicDigits(n) : '';
+    S.sourcePage = n;
+    if (!S.current || S.current.kind === 'pdf') return;
+    for (const item of docItems()) if (item.book === S.book) item.pageNum = n;
+    composeDocument();
+  });
+  pageInputEl.addEventListener('keydown', (e) => { if (e.key === 'Enter') pageInputEl.blur(); });
+
   async function buildDocument() {
     resetExport();
     S.builtRect = S.rect;
     const img = await loadImage(await cropDataUrl());
-    S.current = { img, kind: S.kind, title: S.name, pageNum: S.pageNum, book: S.book };
-    $('s-title-row').hidden = S.kind !== 'pdf';
+    S.current = {
+      img,
+      kind: S.kind,
+      title: S.name,
+      pageNum: S.kind === 'pdf' ? S.pageNum : (S.sourcePage || 0),
+      book: S.book,
+    };
+    // سطر المصدر لكل شيء، من كتاب أو صورة: اسم المصدر دائمًا قابل للتعديل، ورقم الصفحة للصورة يدويًا
+    $('s-title-row').hidden = false;
+    $('s-title-label').textContent = S.kind === 'pdf' ? 'اسم الكتاب في سطر المصدر' : 'اسم الكتاب أو المصدر';
     $('s-title').value = S.name;
+    $('s-page-row').hidden = S.kind === 'pdf';
+    if (S.kind !== 'pdf') $('s-source-page').value = S.sourcePage ? toArabicDigits(S.sourcePage) : '';
     composeDocument();
   }
 
@@ -667,7 +739,7 @@ export function initSimple({ onAdvanced } = {}) {
 
   if (coarse()) {
     exportBtn.textContent = 'أرسل أو احفظ الوثيقة';
-    $('s-export-say').textContent = 'اضغط الزر لترسل الوثيقة (واتساب أو بريد) أو تحفظها على الموبايل.';
+    $('s-export-say').textContent = 'الوثيقة جاهزة، ترسلها أو تحفظها بضغطة واحدة.';
   }
 
   const done = (text) => {

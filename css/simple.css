@@ -95,7 +95,10 @@ html[data-mode="simple"] body { overscroll-behavior: auto; }
 .salt:disabled { opacity: .7; cursor: progress; }
 
 /* اسم الكتاب في سطر المصدر */
-.stitle { display: flex; flex-direction: column; gap: 6px; width: 100%; max-width: 420px; text-align: start; font-size: 16px; color: var(--muted); }
+.smeta { display: flex; align-items: flex-end; gap: 10px; width: 100%; max-width: 420px; }
+.stitle { display: flex; flex: 1; flex-direction: column; gap: 6px; width: 100%; max-width: 420px; text-align: start; font-size: 16px; color: var(--muted); }
+.stitle--page { flex: 0 0 96px; }
+.stitle--page[hidden] { display: none; }
 .stitle[hidden] { display: none; }
 .stitle input {
   font: inherit; font-size: 19px; height: 52px; padding: 0 14px; width: 100%; box-sizing: border-box;
@@ -136,20 +139,41 @@ html[data-mode="simple"] body { overscroll-behavior: auto; }
 }
 
 /* ---------- الخطوة ٢: الصفحة والمربع ---------- */
+.stoolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px 18px; width: 100%; }
 .spager { display: flex; align-items: center; justify-content: center; gap: 10px; font-size: 18px; }
 .spager__btn {
   width: 52px; height: 52px; border-radius: 14px; cursor: pointer; font: inherit; font-size: 28px; line-height: 1;
   background: #1d332b; color: var(--text); border: 1px solid var(--line);
 }
+.spager__btn svg { width: 26px; height: 26px; display: block; margin: auto; }
 .spager__btn:disabled { opacity: .35; cursor: default; }
+
+/* أزرار التكبير: على اللابتوب كانت الصفحة تُصغَّر لتدخل الشاشة، فصارت غير مقروءة */
+.szoom { display: flex; align-items: center; gap: 6px; }
+.szoom[hidden] { display: none; }
+.szoom__btn {
+  min-width: 46px; height: 46px; padding: 0 12px; border-radius: 12px; cursor: pointer;
+  font: inherit; font-size: 22px; line-height: 1; background: #1d332b; color: var(--text);
+  border: 1px solid var(--line);
+}
+.szoom__btn--fit { font-size: 15px; padding: 0 14px; }
+.szoom__btn:disabled { opacity: .35; cursor: default; }
+.szoom__btn:focus-visible { outline: 2px solid var(--gold); }
+@media (pointer: coarse) { .szoom { display: none; } }
 .spager__label { display: flex; align-items: center; gap: 8px; color: #dce8e0; }
 .spager__label input {
   width: 4.2em; height: 46px; text-align: center; font: inherit; font-size: 19px;
   background: #0f1b17; color: var(--text); border: 1px solid var(--line); border-radius: 10px;
 }
-.sview { flex: 1; width: 100%; min-height: 240px; display: flex; align-items: center; justify-content: center; }
+/* في خطوة التعليم تبقى الشاشة ثابتة والتصغير/التكبير داخل مساحة الصفحة نفسها،
+   فالزر «التالي» لا ينزل تحت الشاشة أبدًا */
+.simple[data-step="2"] { height: 100vh; height: 100dvh; overflow: hidden; }
+/* وقت تعليم المقطع: المساحة كلها للصفحة */
+.simple[data-step="2"] .simple__top { display: none; }
+.simple[data-step="2"] .sview { min-height: 0; }
+.sview { flex: 1; width: 100%; min-height: 240px; display: flex; overflow: auto; overscroll-behavior: contain; }
 .sview__inner {
-  position: relative; line-height: 0; background: #fff; touch-action: none; cursor: crosshair;
+  position: relative; margin: auto; line-height: 0; background: #fff; touch-action: none; cursor: crosshair;
   box-shadow: 0 0 0 3px #2e5a48, var(--shadow); border-radius: 2px;
   user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
 }
@@ -173,11 +197,12 @@ html[data-mode="simple"] body { overscroll-behavior: auto; }
 .sview__handle[data-corner="sw"] { top: 100%; left: 0; cursor: nesw-resize; }
 .sview__handle[data-corner="se"] { top: 100%; left: 100%; }
 
-.srow { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 22px; }
+.srow { display: flex; flex-wrap: wrap; justify-content: center; gap: 0 18px; }
+.srow .slink { padding: 8px 4px; font-size: 15px; }
 
 /* ---------- الخطوة ٣: معاينة الوثيقة (صفحة أو أكثر جنب بعض) ---------- */
 .spreview {
-  flex: 1; width: 100%; min-height: 240px; display: flex; align-items: center; justify-content: center;
+  flex: 1; width: 100%; min-height: 190px; display: flex; align-items: center; justify-content: center;
   gap: 12px; overflow-x: auto; padding: 4px;
 }
 .spreview[data-pages]:not([data-pages="1"]) { justify-content: flex-start; scroll-snap-type: x mandatory; }
@@ -186,7 +211,7 @@ html[data-mode="simple"] body { overscroll-behavior: auto; }
 .sstep__count[hidden] { display: none; }
 .spreview canvas {
   display: block; height: auto; width: auto;
-  max-width: min(100%, 420px); max-height: 52vh; max-height: 52dvh;
+  max-width: min(100%, 420px); max-height: 40vh; max-height: 40dvh;
   box-shadow: 0 0 0 3px #2e5a48, var(--shadow); border-radius: 2px;
 }
 
@@ -220,8 +245,6 @@ html[data-mode="simple"] body { overscroll-behavior: auto; }
   .sstep h1 { font-size: 29px; }
   .sstep__say { font-size: 18px; }
   .sview { min-height: 260px; }
-  /* وقت تعليم المقطع: نخفي الهوية فتكبر الصفحة */
-  .simple[data-step="2"] .simple__top { display: none; }
   .simple[data-step="2"] .simple__steps { margin-top: 2px; }
   .simple[data-step="2"] .sstep h1 { font-size: 24px; }
   .simple[data-step="2"] .sstep { gap: 8px; }
@@ -239,5 +262,15 @@ html[data-mode="simple"] body { overscroll-behavior: auto; }
   .sstep__say { font-size: 19px; }
   .sbtn { min-height: 60px; }
   .sstep__status { min-height: 1.2em; font-size: 17px; }
-  .spreview canvas { max-height: 46vh; max-height: 46dvh; }
+  .spreview canvas { max-height: 34vh; max-height: 34dvh; }
+  .sstep { gap: 8px; }
+  .stoolbar { gap: 6px 12px; }
+  /* كل ما يخصّ الخطوة ٣ يدخل في الشاشة: المعاينة، واسم المصدر، وزر الحفظ، و«أضف مقطعًا» */
+  .sstep h1 { font-size: 26px; }
+  .sstep__say { font-size: 17px; }
+  .sstep__count { font-size: 17px; }
+  .sbtn { min-height: 56px; font-size: 21px; }
+  .salt { min-height: 50px; font-size: 18px; }
+  .stitle input { height: 46px; font-size: 18px; }
+  .stitle { font-size: 15px; }
 }
