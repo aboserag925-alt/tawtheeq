@@ -158,6 +158,8 @@ test.describe('الوضع المبسّط', () => {
     await open(page);
     await page.setInputFiles('#s-file', fixture('sample-book-2.pdf'));
     await expect(page.locator('#s-view')).toHaveAttribute('data-ready', '1');
+    // «الصفحة كاملة» حتى تقع كل نقاط السحب داخل الشاشة (الصفحة أطول من مساحة العرض عند ملء العرض)
+    await page.click('#s-zoom-fit');
     // ثلاثة مقاطع كبيرة من صفحتين: لازم تتوزع على أكثر من صفحة
     const spans = [[0.05, 0.05, 0.95, 0.6], [0.05, 0.3, 0.95, 0.9], [0.1, 0.1, 0.9, 0.3]];
     for (let i = 0; i < spans.length; i++) {
