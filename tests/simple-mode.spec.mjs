@@ -67,7 +67,12 @@ test.describe('الوضع المبسّط', () => {
     expect(await visibleButtons(page)).toBe(1);
 
     const [download] = await Promise.all([page.waitForEvent('download'), page.click('#s-export')]);
-    expect(download.suggestedFilename()).toMatch(/\.pdf$/);
+    // بعض نسخ Chromium المجرّدة (headless shell) تعيد «download» بدل الاسم العربي؛ نتحقق من الاسم في التطبيق نفسه
+    const suggested = download.suggestedFilename();
+    const realName = suggested === 'download'
+      ? await page.evaluate(() => globalThis.__tawtheeqSimple.state.filename)
+      : suggested;
+    expect(realName).toMatch(/\.pdf$/);
     const file = await download.path();
     const pdf = fs.readFileSync(file).toString('latin1');
     expect(pdf.startsWith('%PDF')).toBe(true);
@@ -236,6 +241,8 @@ test.describe('الوضع المبسّط', () => {
     await open(page);
     await page.setInputFiles('#s-file', fixture('sample-book-2.pdf'));
     await expect(page.locator('#s-view')).toHaveAttribute('data-ready', '1');
+    // «الصفحة كاملة» حتى تدخل الصفحة كلها في الشاشة، فيبقى الركن والمربع مرئيين
+    await page.click('#s-zoom-fit');
     await dragRect(page, [0.2, 0.2], [0.5, 0.4]);
     const before = await page.locator('#s-rect').boundingBox();
     const handle = await page.locator('.sview__handle[data-corner="se"]').boundingBox();
@@ -276,8 +283,70 @@ test.describe('الوضع المبسّط', () => {
     await page.click('#s-whole');
     await page.click('#s-next');
     await expect(page.locator('#s-export')).toHaveText('أرسل أو احفظ الوثيقة');
-    // صورة صفحة بلا سطر مصدر: لا حاجة لاسم الكتاب
-    await expect(page.locator('#s-title-row')).toBeHidden();
+    // صورة صفحة: لها سطر مصدر باسمها، ورقم الصفحة يكتبه المستخدم بنفسه
+    await expect(page.locator('#s-title-row')).toBeVisible();
+    await expect(page.locator('#s-title-label')).toHaveText('اسم الكتاب أو المصدر');
+    await expect(page.locator('#s-page-row')).toBeVisible();
     await ctx.close();
+  });
+
+  test('لابتوب 1366×768: الصفحة تملأ العرض فتُقرأ، وزر التكبير يعمل', async ({ browser }) => {
+    const ctx = await browser.newContext({ viewport: { width: 1366, height: 768 }, storageState: { cookies: [], origins: [] } });
+    const page = await ctx.newPage();
+    await open(page);
+    await page.setInputFiles('#s-file', fixture('sample-book-2.pdf'));
+    await expect(page.locator('#s-view')).toHaveAttribute('data-ready', '1');
+    const width = () => page.evaluate(() => document.querySelector('#s-canvas').getBoundingClientRect().width);
+    const view = await page.locator('#s-view').boundingBox();
+    // ملء العرض: الصفحة بعرض المساحة نفسها تقريبًا، لا مصغّرة لتدخل الارتفاع
+    expect(await width()).toBeGreaterThan(view.width * 0.9);
+    // التكبير يزيد العرض، و«الصفحة كاملة» ترجع لأصغر مقاس يدخل الشاشة
+    await page.click('#s-zoom-in');
+    expect(await width()).toBeGreaterThan(view.width * 1.1);
+    await page.click('#s-zoom-fit');
+    const whole = await page.evaluate(() => {
+      const c = document.querySelector('#s-canvas').getBoundingClientRect();
+      const v = document.querySelector('#s-view').getBoundingClientRect();
+      return { ch: c.height, vh: v.height };
+    });
+    expect(whole.ch).toBeLessThanOrEqual(whole.vh + 2);
+    await expect(page.locator('#s-zoom-out')).toBeDisabled();
+    await ctx.close();
+  });
+
+  test('الخطوة ٣ على اللابتوب: زر الحفظ ظاهر بدون تمرير، والنص غير مكرر', async ({ browser }) => {
+    const ctx = await browser.newContext({ viewport: { width: 1366, height: 768 }, storageState: { cookies: [], origins: [] } });
+    const page = await ctx.newPage();
+    await open(page);
+    await page.setInputFiles('#s-file', fixture('sample-book-2.pdf'));
+    await expect(page.locator('#s-view')).toHaveAttribute('data-ready', '1');
+    await dragRect(page, [0.2, 0.2], [0.7, 0.45]);
+    await page.click('#s-next');
+    await expect(page.locator('#s-step-3')).toBeVisible();
+    const bottom = await page.evaluate(() => document.querySelector('#s-export').getBoundingClientRect().bottom);
+    expect(bottom).toBeLessThanOrEqual(768);
+    // عنوان الخطوة لا يتكرر حرفيًا في السطر التوضيحي ولا على الزر
+    const h1 = (await page.locator('#s-step-3 h1').textContent()).trim();
+    const say = (await page.locator('#s-export-say').textContent()).trim();
+    const btn = (await page.locator('#s-export').textContent()).trim();
+    expect(say).not.toBe(h1);
+    expect(btn).not.toBe(say);
+    await ctx.close();
+  });
+
+  test('صورة صفحة: سطر مصدر باسمها ورقم الصفحة الذي يكتبه المستخدم', async ({ page }) => {
+    await open(page);
+    await page.setInputFiles('#s-file', fixture('page-photo.jpg'));
+    await expect(page.locator('#s-view')).toHaveAttribute('data-ready', '1');
+    await page.click('#s-whole');
+    await page.click('#s-next');
+    await expect(page.locator('#s-step-3')).toBeVisible();
+    await expect(page.locator('#s-page-row')).toBeVisible();
+    const sources = () => page.evaluate(() => globalThis.__tawtheeqSimple.state.page.elements.filter((e) => e.type === 'text').map((e) => e.text));
+    expect(await sources()).toHaveLength(1);
+    expect((await sources())[0]).toContain('المصدر: «');
+    await page.fill('#s-source-page', '٤٥');
+    await page.press('#s-source-page', 'Enter');
+    expect((await sources())[0]).toContain('ص٤٥');
   });
 });

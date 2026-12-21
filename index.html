@@ -31,7 +31,7 @@
   <div class="simple__body">
     <div class="sstep" id="s-step-1">
       <h1 tabindex="-1">افتح الكتاب</h1>
-      <p class="sstep__say" id="s-open-say">اختر ملف الكتاب من جهازك، أو صوّر الصفحة بالكاميرا.</p>
+      <p class="sstep__say" id="s-open-say">ملف الكتاب من جهازك، أو صورة صفحة.</p>
       <div class="sstep__art" aria-hidden="true"><span class="sbook"></span></div>
       <button type="button" class="sbtn sbtn--resume" id="s-resume" hidden>
         <span>أكمل في كتابك</span>
@@ -51,10 +51,21 @@
     <div class="sstep sstep--mark" id="s-step-2" hidden>
       <h1 tabindex="-1">علّم المقطع</h1>
       <p class="sstep__say" id="s-mark-say">اسحب بإصبعك مربعًا حول المقطع الذي تريده.</p>
-      <div class="spager" id="s-pager" hidden>
-        <button type="button" class="spager__btn" id="s-prev" aria-label="الصفحة السابقة">›</button>
-        <label class="spager__label">صفحة <input id="s-page-input" type="text" inputmode="numeric" autocomplete="off" aria-label="رقم الصفحة" /> من <span id="s-page-total"></span></label>
-        <button type="button" class="spager__btn" id="s-next-page" aria-label="الصفحة التالية">‹</button>
+      <div class="stoolbar">
+        <div class="spager" id="s-pager" hidden>
+          <button type="button" class="spager__btn" id="s-prev" aria-label="الصفحة السابقة"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+          <label class="spager__label">صفحة <input id="s-page-input" type="text" inputmode="numeric" autocomplete="off" aria-label="رقم الصفحة" /> من <span id="s-page-total"></span></label>
+          <button type="button" class="spager__btn" id="s-next-page" aria-label="الصفحة التالية"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+        </div>
+        <div class="srow">
+          <button type="button" class="slink" id="s-whole">استخدم الصفحة كلها</button>
+          <button type="button" class="slink" id="s-rotate">لفّ الصفحة ↻</button>
+        </div>
+        <div class="szoom" id="s-zoom" hidden>
+          <button type="button" class="szoom__btn" id="s-zoom-in" aria-label="تكبير الصفحة" title="تكبير">+</button>
+          <button type="button" class="szoom__btn szoom__btn--fit" id="s-zoom-fit" aria-label="اعرض الصفحة كاملة">الصفحة كاملة</button>
+          <button type="button" class="szoom__btn" id="s-zoom-out" aria-label="تصغير الصفحة" title="تصغير">−</button>
+        </div>
       </div>
       <div class="sview" id="s-view">
         <div class="sview__inner" id="s-view-inner">
@@ -69,21 +80,23 @@
       </div>
       <button type="button" class="sbtn" id="s-next" aria-disabled="true">التالي</button>
       <p class="sstep__status" id="s-mark-status" role="status"></p>
-      <div class="srow">
-        <button type="button" class="slink" id="s-whole">استخدم الصفحة كلها</button>
-        <button type="button" class="slink" id="s-rotate">لفّ الصفحة ↻</button>
-      </div>
     </div>
 
     <div class="sstep sstep--export" id="s-step-3" hidden>
       <h1 tabindex="-1">احفظ الوثيقة</h1>
-      <p class="sstep__say" id="s-export-say">اضغط الزر لتحفظ الوثيقة على جهازك، جاهزة للطباعة.</p>
+      <p class="sstep__say" id="s-export-say">الوثيقة جاهزة بحجم ورقة الطباعة، وتحتها سطر المصدر.</p>
       <div class="spreview" id="s-preview"></div>
       <p class="sstep__count" id="s-count"></p>
-      <label class="stitle" id="s-title-row">
-        <span>اسم الكتاب في سطر المصدر</span>
-        <input type="text" id="s-title" autocomplete="off" enterkeyhint="done" />
-      </label>
+      <div class="smeta" id="s-meta">
+        <label class="stitle" id="s-title-row">
+          <span id="s-title-label">اسم الكتاب في سطر المصدر</span>
+          <input type="text" id="s-title" autocomplete="off" enterkeyhint="done" />
+        </label>
+        <label class="stitle stitle--page" id="s-page-row" hidden>
+          <span>رقم الصفحة</span>
+          <input type="text" id="s-source-page" inputmode="numeric" autocomplete="off" enterkeyhint="done" />
+        </label>
+      </div>
       <button type="button" class="sbtn" id="s-export">احفظ الوثيقة</button>
       <p class="sstep__status" id="s-export-status" role="status"></p>
       <div class="swhere" id="s-where" hidden role="note">

@@ -18,3 +18,4 @@ android/local.properties
 android/*.aab
 android/*.apk
 android/*.idsig
+package-lock.json
